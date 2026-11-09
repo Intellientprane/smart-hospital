@@ -38,3 +38,6 @@ application-local.properties
 
 # 小程序构建产物
 miniprogram_npm/
+
+# 交付物（本机整理，不进仓库）
+交付/
