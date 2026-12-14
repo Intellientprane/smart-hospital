@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <radialGradient id="face" cx=".4" cy=".45" r=".58">
+      <stop stop-color="#ffe4c5"/><stop offset=".65" stop-color="#ffd2ad"/><stop offset="1" stop-color="#efa373"/>
+    </radialGradient>
+    <radialGradient id="cheek">
+      <stop stop-color="#ff8876" stop-opacity=".7"/><stop offset="1" stop-color="#ff9074" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="locks" x2=".5" y2="1">
+      <stop stop-color="#5a657a"/><stop offset=".5" stop-color="#2c3a52"/><stop offset="1" stop-color="#162339"/>
+    </linearGradient>
+    <linearGradient id="fabric" x2="1" y2=".1">
+      <stop stop-color="#c6e3ee"/><stop offset=".28" stop-color="#fff"/><stop offset=".72" stop-color="#f9fdff"/><stop offset="1" stop-color="#b3d6e6"/>
+    </linearGradient>
+    <linearGradient id="halo" x2=".6" y2="1">
+      <stop stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="#246c88" stop-opacity=".13"/>
+    </linearGradient>
+    <g id="skin">
+      <path fill="#ffbd94" d="M41 55h18v22H41z"/>
+      <path fill="#e89b77" d="M41 57h18v7l-15 7-3-1z"/>
+      <path fill="#ffc497" d="M31 40q-9-5-6 5 2 6 7 6m36-11q9-5 6 5-2 6-7 6"/>
+      <path fill="url(#face)" d="M30 34Q30 14 50 14t20 20l-2 14q-1 8-11 14-7 5-14 0-10-6-11-14z"/>
+      <path fill="#faaf80" opacity=".5" d="M32 31q0 22 12 32-12-6-13-18l-2-12z"/>
+      <ellipse cx="38" cy="49" rx="5.7" ry="4.2" fill="url(#cheek)"/>
+      <ellipse cx="62" cy="49" rx="5.7" ry="4.2" fill="url(#cheek)"/>
+      <path d="M37 37q4-2 8 0m10 0q4-2 8 0" stroke="#573a37" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+      <path stroke="#25374e" stroke-width="3" stroke-linecap="round" d="M41 42v2m18-2v2"/>
+      <path stroke="#fff" stroke-linecap="round" stroke-width="1" d="M40.6 42h.2m17.8 0h.2"/>
+      <path d="m50 44-1 5 2 .5" fill="none" stroke="#ec996d" stroke-linecap="round" stroke-width="1.4"/>
+      <path d="M45 54q5 5 10 0" stroke="#b65b4e" fill="none" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="hair">
+      <path fill="url(#locks)" d="M30 41Q22 30 29 18q-3-5-1-7 6 3 17-2 24-4 25 9 8 6 0 23l-3-10q-1-5-6-8-6 7-23 7-5 0-8 11Z"/>
+      <path fill="#43576c" d="M30 17Q40 6 58 11q-7 0-13 5-7 5-15 1Z"/>
+    </g>
+    <g id="glasses" fill="none" stroke="#274561" stroke-width="2">
+      <rect x="33" y="38" width="14" height="10" rx="4"/>
+      <rect x="53" y="38" width="14" height="10" rx="4"/>
+      <path d="M47 41q3-2 6 0m14-1 4-2m-38 2-4-2"/>
+    </g>
+    <g id="coat">
+      <path fill="url(#fabric)" d="M7 100q3-19 12-23l21-9 10 6 10-6 21 9q9 4 12 23Z"/>
+      <path fill="#65b4ce" d="m35 70 15 4 15-4-11 30h-8z"/>
+      <path fill="#bedbe9" d="m39 66 10 34-19-16 6-4-7-1zm22 0-10 34 19-16-6-4 7-1z"/>
+      <path d="M37 69q-13 0-12 19m38-19q13 0 11 18" stroke="#345b76" fill="none" stroke-width="2.7"/>
+      <circle cx="74" cy="89" r="4" fill="#87b1c5" stroke="#345b76" stroke-width="2"/>
+      <path d="M19 97q-1-12 6-12t5 12" fill="none" stroke="#345b76" stroke-width="2.4"/>
+    </g>
+    <g id="woman">
+      <use xlink:href="#skin"/>
+      <path fill="#343145" d="M30 44q-7-4-3-22 2-15 24-14 18 0 22 18 1 10-4 17l-2-12q-10-1-16-11-4 9-18 11z"/>
+      <path fill="#594559" d="M30 25q0-12 18-14l-5 7z"/>
+      <use xlink:href="#coat"/>
+      <path fill="#139d94" d="m40 70 10 7 10-7-8 30h-4Z"/>
+    </g>
+  </defs>
+  <g id="senior">
+    <rect width="100" height="100" fill="#d8eefb"/>
+    <rect width="100" height="100" fill="url(#halo)"/>
+    <use xlink:href="#skin"/><use xlink:href="#hair"/>
+    <path fill="#8196a7" d="m27 29 2 11 5-12zm40-2 3 14 3-10z"/>
+    <use xlink:href="#glasses"/><use xlink:href="#coat"/>
+    <path fill="#264d76" d="m45 74 5-2 5 2-3 5 2 13-4 8-4-8 2-13z"/>
+  </g>
+  <g id="bun">
+    <rect width="100" height="100" fill="#d4f2eb"/>
+    <rect width="100" height="100" fill="url(#halo)"/>
+    <circle cx="64" cy="17" r="14" fill="#373248"/>
+    <path fill="#373248" d="M26 30h48q4 39-15 40H41Q20 68 26 30"/>
+    <use xlink:href="#woman"/>
+  </g>
+  <g id="bob">
+    <rect width="100" height="100" fill="#f9e5dd"/>
+    <rect width="100" height="100" fill="url(#halo)"/>
+    <path fill="#343145" d="M25 27q3-20 26-20t25 25l4 38q-26 14-60 0z"/>
+    <use xlink:href="#woman"/><use xlink:href="#glasses"/>
+  </g>
+  <g id="short">
+    <rect width="100" height="100" fill="#ffedcf"/>
+    <rect width="100" height="100" fill="url(#halo)"/>
+    <use xlink:href="#skin"/>
+    <path fill="url(#locks)" d="M29 41Q17 22 30 17l-2-5 9 1 9-7 2 4Q67 5 70 19q9 6 0 22l-4-14-7-3-2 5-7-4q-11 4-17 2z"/>
+    <use xlink:href="#coat"/>
+  </g>
+  <g id="patient">
+    <rect width="100" height="100" fill="#d0eafa"/>
+    <rect width="100" height="100" fill="url(#halo)"/>
+    <use xlink:href="#skin"/><use xlink:href="#hair"/>
+    <path fill="#23649c" d="M7 100q3-22 32-32 11 9 22 0 28 10 32 32z"/>
+    <path fill="#f2fcff" d="M38 66q12 9 24 0l-12 21z"/>
+  </g>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 560" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="air" x1="0" y1=".6" x2="1" y2=".4">
+      <stop stop-color="#b5d6fd"/><stop offset=".32" stop-color="#f1f7ff"/><stop offset=".59" stop-color="#e3f0ff"/><stop offset="1" stop-color="#acccfd"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".35" y1=".18" x2=".55" y2=".75">
+      <stop stop-color="#ffffff" stop-opacity=".95"/><stop offset=".2" stop-color="#a2d7ff"/><stop offset=".5" stop-color="#5396f4"/><stop offset=".9" stop-color="#d4ebff"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="0" x2=".1" y2=".93">
+      <stop stop-color="#fff"/><stop offset=".35" stop-color="#cae0ff"/><stop offset=".7" stop-color="#88b1fb"/><stop offset="1" stop-color="#fafaff"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#cbf9ff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fbfeff"/><stop offset="1" stop-color="#f6fbff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path fill="url(#air)" d="M0 0h1800v560H0z"/>
+  <path fill="url(#ice)" d="M-80-54Q340 472 1209 208T1900 0v690H-70Z"/>
+  <path fill="url(#fold)" d="M0 147C600-112 1040 587 1890-116V560H0Z"/>
+  <path fill="url(#edge)" d="M0 147C600-112 1040 587 1890-116C1080 596 600-67 0 269Z"/>
+  <path fill="url(#ice)" d="M0 350C723-166 1040 523 1800 103V560H0Z"/>
+  <path fill="url(#edge)" d="M0 350C723-166 1040 523 1800 103C1084 548 674-70 0 468Z"/>
+  <ellipse cx="769" cy="69" rx="884" ry="343" fill="url(#glow)"/>
+</svg>

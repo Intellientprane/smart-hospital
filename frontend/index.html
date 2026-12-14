@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>智慧医院 · 门诊服务</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link data-theme="sketch" rel="stylesheet" href="/sketch.css" media="not all">
+  <link data-theme="simple" rel="stylesheet" href="/simple.css" media="not all">
+  <script defer src="/webjars/vue/3.5.13/dist/vue.global.prod.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+  <header>
+    <div class="container bar">
+      <strong class="brand">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <defs>
+            <linearGradient id="jade" x2=".85" y2="1">
+              <stop stop-color="#23d9b2"/><stop offset="1" stop-color="#008b88"/>
+            </linearGradient>
+          </defs>
+          <rect x="14" y="2" width="20" height="44" rx="7" fill="url(#jade)"/>
+          <rect x="2" y="14" width="44" height="20" rx="7" fill="url(#jade)"/>
+          <path d="M7 24h9l4-7 7 14 4-7h10" stroke="white" fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        智慧医院
+      </strong>
+      <nav :class="{ history }" aria-label="门诊服务">
+        <button :aria-pressed="!history" @click="changeView(false)"><ui-icon name="calendar"></ui-icon>预约挂号</button>
+        <button :aria-pressed="history" @click="changeView(true)"><ui-icon name="list"></ui-icon>我的预约</button>
+      </nav>
+      <div class="theme-picker" @keydown.esc="closeThemes"
+           @focusout="!$event.currentTarget.contains($event.relatedTarget) && (themeOpen = false)">
+        <button class="theme-toggle" ref="themeButton" type="button" @click="themeOpen = !themeOpen"
+                :aria-expanded="themeOpen" aria-controls="theme-options"
+                :aria-label="themeLabel" :title="themeLabel">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2a10 10 0 1 0 0 20c2.2 0 3-1.8 2-3.3-1.4-2-.3-3.7 1.7-3.7H18c3 0 4-2 4-4.5C22 6.3 17.6 2 12 2Z"/>
+            <g stroke="none">
+              <circle cx="6.5" cy="12" r="1.65" fill="#ef8063"/>
+              <circle cx="10" cy="7.3" r="1.65" fill="#edb330"/>
+              <circle cx="16" cy="8" r="1.65" fill="#18a58d"/>
+            </g>
+          </svg>
+          <span>切换主题</span>
+        </button>
+        <div v-show="themeOpen" class="theme-options" id="theme-options" role="group" aria-label="选择主题">
+          <button v-for="item in themes" :key="item.id" :aria-pressed="theme === item.id"
+                  @click="selectTheme(item.id)">
+            <i :class="item.id" aria-hidden="true"></i>{{ item.name }}
+            <ui-icon v-if="theme === item.id" name="check"></ui-icon>
+          </button>
+        </div>
+      </div>
+      <button class="guide" @click="$refs.guide.showModal()"><ui-icon name="book"></ui-icon>挂号须知</button>
+      <div class="patient"><portrait v-if="!simple" :name="patientName"></portrait><span v-else>就诊人</span>{{ patientName }}</div>
+    </div>
+  </header>
+  <main>
+    <div class="landscape" aria-hidden="true"></div>
+    <div class="container">
+      <div class="hero">
+        <h1>{{ history ? '我的预约' : '预约挂号' }}<svg v-if="!simple" viewBox="0 0 110 36" aria-hidden="true">
+          <path d="M1 20h16l5-8 7 19 9-27 6 16h13l5-6 9 10c7-6 12-10 12-15 0-7-9-9-12-2-4-7-13-5-13 2 0 5 6 10 13 15l5-4h27" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="105" cy="19" r="3" fill="currentColor"/>
+        </svg></h1>
+        <p v-if="!simple">{{ history ? '就诊日前可取消预约，取消后号源自动释放。' : '可预约未来 7 天的门诊，同一科室每天限约一次。' }}</p>
+        <button v-if="history" class="primary" @click="changeView(false)">去挂号 <ui-icon name="next"></ui-icon></button>
+        <form v-else role="search" @submit.prevent="search" @focusout="closeSearch" @keydown.esc="searching = false; highlighted = -1">
+          <ui-icon name="search"></ui-icon>
+          <input ref="search" v-model="query" type="search" aria-label="搜索科室或医生姓名"
+                 :placeholder="simple ? '搜索科室或医生' : '搜索科室或医生姓名'"
+                 autocomplete="off" role="combobox" aria-controls="choices" :aria-expanded="searching"
+                 :aria-activedescendant="searching && highlighted >= 0 ? 'choice-' + highlighted : null"
+                 @keydown.down.prevent="moveResult(1)" @keydown.up.prevent="moveResult(-1)" @focus="openSearch" @click="openSearch" @input="openSearch">
+          <button class="primary" type="submit">搜索</button>
+          <div v-show="searching" ref="results" id="choices" class="results" role="listbox" aria-label="搜索结果">
+            <button v-for="(item, index) in matches" role="option" :id="'choice-' + index" :aria-selected="index === highlighted" tabindex="-1" :key="item.department.id + item.name" type="button"
+                    @mousedown.prevent @click="chooseResult(item)">
+              <ui-icon :name="'dept' + item.department.id"></ui-icon>{{ item.name }}<small>{{ item.name === item.department.name ? item.department.location : item.department.name }}</small>
+            </button>
+            <p v-if="directoryBusy">正在读取排班…</p>
+            <p v-else-if="searchError">医生列表加载失败，请重新搜索。</p>
+            <p v-else-if="!matches.length">没有找到相关科室或医生</p>
+          </div>
+        </form>
+      </div>
+      <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+      <div v-if="error" role="alert" class="error">{{ error }} <button @click="reload()">重新加载</button></div>
+      <p v-if="busy && !dates.length" class="panel empty" role="status">正在加载门诊信息…</p>
+      <template v-else-if="history">
+        <section v-if="!records.length && !error && !busy" class="panel empty">
+          <ui-icon name="calendar"></ui-icon><h2>还没有预约记录</h2><p>挂号成功后，可以在这里查看就诊时间和地点。</p>
+        </section>
+        <section v-for="item in records" :key="item.id" class="panel record">
+          <portrait v-if="!simple" :name="item.doctor"></portrait>
+          <div class="details">
+            <strong>{{ item.department }} · {{ item.doctor }}</strong>
+            <p><ui-icon name="calendar"></ui-icon>{{ item.date }} {{ weekday(item.date) }} {{ periodName(item.period) }} <span><ui-icon name="pin"></ui-icon>{{ item.location }}</span></p>
+            <small>预约编号 {{ item.id }}　就诊人 {{ patientName }}</small>
+          </div>
+          <span class="status" :class="{ muted: !item.canCancel }">{{ item.cancelled ? '已取消' : item.canCancel ? '已预约' : '已到就诊日' }}</span>
+          <button v-if="item.canCancel" class="secondary" @click="confirmAction(item)">取消预约</button>
+        </section>
+      </template>
+      <div v-else-if="department && dates.length" class="layout">
+        <aside class="panel">
+          <h2><ui-icon name="grid"></ui-icon>选择科室</h2>
+          <div class="departments" role="group" aria-label="选择科室"
+               :style="{ '--position': departments.findIndex(d => d.id === department.id), '--count': departments.length }">
+            <button v-for="d in departments" :key="d.id" :aria-pressed="department.id === d.id"
+                    @click="selectDepartment(d)">
+              <span class="dept-icon" :data-id="d.id"><ui-icon :name="'dept' + d.id"></ui-icon></span>{{ d.name }}<ui-icon name="next"></ui-icon>
+            </button>
+          </div>
+        </aside>
+        <section class="panel schedule" :aria-busy="busy">
+          <div class="heading">
+            <h2 aria-live="polite"><strong :key="simple ? date : department.id">{{ simple ? visitDay(date) : department.name }}</strong></h2>
+            <span><ui-icon name="pin"></ui-icon>{{ department.location }}</span>
+            <button class="switch" role="switch" :aria-checked="availableOnly" @click="availableOnly = !availableOnly">
+              仅看有号<i></i>
+            </button>
+          </div>
+          <div class="dates" role="group" :style="{ '--day': dates.indexOf(date) }" aria-label="选择就诊日期">
+            <button v-for="(day, index) in dates" :key="day" :aria-pressed="day === date" @click="date = day"
+                    :aria-label="visitDay(day) + (dailyRemaining[day] ? '，余' + dailyRemaining[day] + '号' : '，已满')">
+              <span>{{ index === 0 ? '明天' : weekday(day) }}</span>
+              <b><span v-if="simple" class="month">{{ day.slice(5, 7) }}/</span>{{ simple ? day.slice(8) : day.slice(5).replace('-', '/') }}</b>
+              <small :class="{ full: !dailyRemaining[day] }">{{ dailyRemaining[day] ? '余' + dailyRemaining[day] : '已满' }}<span v-if="dailyRemaining[day]" class="unit">号</span></small>
+            </button>
+          </div>
+          <button v-if="doctorName" class="filter" @click="doctorName = ''">{{ doctorName }} <ui-icon name="close"></ui-icon></button>
+          <div class="roster" :key="department.id + date + doctorName">
+            <p v-if="!doctors.length" class="empty">当日暂无可约号源，请选择其他日期。</p>
+            <div v-for="doctor in doctors" :key="doctor.id" class="doctor">
+              <div class="profile">
+                <portrait v-if="!simple" :name="doctor.name"></portrait>
+                <div><strong>{{ doctor.name }}</strong><small>{{ doctor.title }}</small>
+                  <p>{{ doctor.specialty }}</p></div>
+              </div>
+              <transition-group name="slot" tag="div" class="times">
+                <button v-for="slot in doctor.slots" :key="slot.period" :disabled="busy || slot.remaining <= 0"
+                        :aria-label="doctor.name + ' ' + periodName(slot.period) + (slot.remaining ? ' 余' + slot.remaining + '号' : ' 已满')"
+                        @click="confirmAction(slot)">
+                  <ui-icon :name="slot.period === 'AM' ? 'morning' : 'afternoon'"></ui-icon>
+                  {{ periodName(slot.period) }}
+                  <b>{{ slot.remaining > 0 ? '余 ' + slot.remaining + ' 号' : '已满' }}</b>
+                  <ui-icon v-if="slot.remaining > 0" name="next"></ui-icon>
+                </button>
+              </transition-group>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer>课程演示 · 医生、患者及号源均为模拟数据</footer>
+  <dialog ref="dialog" aria-labelledby="question" @cancel="saving && $event.preventDefault()">
+    <template v-if="pending">
+      <h2 id="question"><ui-icon name="calendar"></ui-icon>{{ history ? '确定取消这次预约？' : '确认预约信息' }}</h2>
+      <div class="summary">
+        <portrait v-if="!simple" :name="pending.doctor || pending.name"></portrait>
+        <div><strong>{{ pending.doctor || pending.name }}</strong><p>{{ pending.department || department.name }}</p></div>
+      </div>
+      <dl>
+        <dt>就诊人</dt><dd>{{ patientName }}</dd>
+        <dt>就诊时间</dt><dd>{{ simple ? visitDay(pending.date) : pending.date }} {{ periodName(pending.period) }}</dd>
+        <dt>就诊地点</dt><dd>{{ pending.location || department.location }}</dd>
+      </dl>
+      <div class="actions">
+        <button class="secondary" :disabled="saving" @click="$refs.dialog.close()">返回</button>
+        <button class="primary" :disabled="saving" @click="submit">
+          {{ saving ? '处理中…' : history ? '确认取消' : '确认预约' }}
+        </button>
+      </div>
+    </template>
+  </dialog>
+  <dialog ref="guide" class="instructions" aria-labelledby="rules">
+    <h2 id="rules">挂号须知</h2>
+    <h3>预约时间</h3><p>每天开放明天起连续 7 天的门诊，可选择上午或下午。</p>
+    <h3>预约限制</h3><p>同一就诊人每天在同一科室限约一次。提交时以系统显示的最新余号为准。</p>
+    <h3>取消与改约</h3><p>就诊日前，可在“我的预约”中取消并重新选择时段。</p>
+    <button class="primary" @click="$refs.guide.close()">知道了</button>
+  </dialog>
+</div>
+</body>
+</html>
