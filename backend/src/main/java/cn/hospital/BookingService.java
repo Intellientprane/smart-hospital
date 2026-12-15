@@ -25,7 +25,10 @@ public class BookingService {
     private final JdbcClient db;
     private final Clock clock;
 
-    public BookingService(JdbcClient db, Clock clock) {
+    private final OperationLog log;
+
+    public BookingService(JdbcClient db, Clock clock, OperationLog log) {
+        this.log = log;
         this.db = db;
         this.clock = clock;
     }
@@ -102,6 +105,7 @@ public class BookingService {
         }
         db.sql("INSERT INTO visit_order(appointment_id, status) VALUES (?, 'BOOKED')")
                 .param(id).update();
+        log.record("patient", patientId, "appointment", id, "BOOK", "BOOKED");
     }
 
     public List<Appointment> appointments(int patientId) {
@@ -132,5 +136,6 @@ public class BookingService {
         }
         db.sql("UPDATE visit_order SET status = 'CANCELLED' WHERE appointment_id = ?")
                 .param(id).update();
+        log.record("patient", patientId, "appointment", id, "CANCEL", "CANCELLED");
     }
 }

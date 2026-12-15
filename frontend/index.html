@@ -9,10 +9,12 @@
   <link data-theme="sketch" rel="stylesheet" href="/sketch.css" media="not all">
   <link data-theme="simple" rel="stylesheet" href="/simple.css" media="not all">
   <script defer src="/webjars/vue/3.5.13/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/portal.css">
+  <script defer src="/portal.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
-<div id="app" v-cloak>
+<div id="app" v-cloak :data-skin="theme">
   <header>
     <div class="container bar">
       <strong class="brand">
@@ -28,7 +30,7 @@
         </svg>
         智慧医院
       </strong>
-      <nav :class="{ history }" aria-label="门诊服务">
+      <nav v-if="bookingPage" :class="{ history }" aria-label="门诊服务">
         <button :aria-pressed="!history" @click="changeView(false)"><ui-icon name="calendar"></ui-icon>预约挂号</button>
         <button :aria-pressed="history" @click="changeView(true)"><ui-icon name="list"></ui-icon>我的预约</button>
       </nav>
@@ -55,13 +57,81 @@
           </button>
         </div>
       </div>
-      <button class="guide" @click="$refs.guide.showModal()"><ui-icon name="book"></ui-icon>挂号须知</button>
-      <div class="patient"><portrait v-if="!simple" :name="patientName"></portrait><span v-else>就诊人</span>{{ patientName }}</div>
+      <template v-if="user">
+        <button v-if="page !== 'home'" class="portal-link" @click="navigate('home')"><ui-icon name="grid"></ui-icon>首页</button>
+        <button class="portal-link swap" @click="$refs.switcher.showModal()"><b>{{ user.name }}</b>切换身份</button>
+        <button class="portal-link" :disabled="connecting" @click="session(null)">退出</button>
+      </template>
     </div>
   </header>
   <main>
     <div class="landscape" aria-hidden="true"></div>
     <div class="container">
+      <div class="error" v-if="sessionError" role="alert">{{ sessionError }}<button @click="session()">重新加载</button></div>
+      <template v-if="!user">
+        <div class="hero welcome">
+          <h1>模拟登录</h1>
+          <p>智慧医院综合服务系统</p>
+        </div>
+        <p v-if="connecting" role="status">正在读取身份…</p>
+        <div v-else class="role-grid">
+          <section v-for="(title, role) in roles" :key="role" class="panel role-list">
+            <h2>{{ title }}<small>{{ role === 'staff' ? accounts.find(a => a.role === role)?.department : role === 'patient' ? '门诊服务' : '系统管理' }}</small></h2>
+            <button v-for="a in accounts.filter(a => a.role === role)" :key="a.key"
+                    :data-account="a.key" @click="session(a.key)">
+              <portrait v-if="!simple" :name="a.name"></portrait>
+              <strong>{{ a.name }}</strong>
+              <span>登录 <ui-icon name="next"></ui-icon></span>
+            </button>
+          </section>
+        </div>
+      </template>
+      <template v-else-if="page === 'home'">
+        <div class="hero welcome">
+          <h1>{{ roles[user.role] }}首页</h1>
+          <p>{{ user.department }} {{ user.name }}，您好</p>
+        </div>
+        <div class="role-grid">
+          <button v-for="[title, description, icon, target] in services[user.role]" :key="title"
+                  class="panel service-item" :disabled="!target" @click="navigate(target)">
+            <span class="service-symbol"><ui-icon :name="icon"></ui-icon></span>
+            <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+            <ui-icon v-if="target" name="next"></ui-icon><small v-else>待开放</small>
+          </button>
+        </div>
+      </template>
+      <template v-else-if="page === 'triage'">
+        <div class="hero welcome">
+          <h1>智能导诊</h1>
+          <p>仅供参考，请以医生诊断为准</p>
+        </div>
+        <div class="triage-grid">
+          <section class="panel triage-input">
+            <h2><label for="symptom">您哪里不舒服？</label></h2>
+            <textarea id="symptom" v-model="symptom" @input="suggestions = []; feedback = ''"
+                      maxlength="200" placeholder="例如，咽痛伴低热两天" rows="3"></textarea>
+            <div class="examples">
+              <button v-for="sample in ['咽痛伴低热','胃胀反酸','孩子咳嗽']" :key="sample"
+                      @click="symptom = sample; suggestions = []; feedback = ''">{{ sample }}</button>
+            </div>
+            <div v-if="error" class="error" role="alert">{{ error }}<button @click="reload()">重新加载</button></div>
+            <button class="primary" :disabled="busy || !!error" @click="triage"><ui-icon name="search"></ui-icon>{{ busy ? '读取科室中…' : '推荐科室' }}</button>
+            <button class="portal-link" @click="$refs.manual.showModal()"><ui-icon name="pin"></ui-icon>人工导诊</button>
+          </section>
+          <section class="panel triage-results" aria-live="polite">
+            <h2>导诊结果</h2>
+            <p v-if="!suggestions.length">{{ feedback || '暂无推荐科室' }}</p>
+            <button class="suggestion" v-for="item in suggestions" :key="item.department.id"
+                    @click="navigate('booking', item.department)">
+              <ui-icon :name="'dept' + item.department.id"></ui-icon>
+              <span><strong>{{ item.department.name }}</strong><small>{{ item.reason }}</small></span>
+              <b>去挂号</b><ui-icon name="next"></ui-icon>
+            </button>
+            <p class="caution">如遇紧急情况，请立即拨打 120 或前往急诊。</p>
+          </section>
+        </div>
+      </template>
+      <template v-else>
       <div class="hero">
         <h1>{{ history ? '我的预约' : '预约挂号' }}<svg v-if="!simple" viewBox="0 0 110 36" aria-hidden="true">
           <path d="M1 20h16l5-8 7 19 9-27 6 16h13l5-6 9 10c7-6 12-10 12-15 0-7-9-9-12-2-4-7-13-5-13 2 0 5 6 10 13 15l5-4h27" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
@@ -87,6 +157,10 @@
             <p v-else-if="!matches.length">没有找到相关科室或医生</p>
           </div>
         </form>
+      </div>
+      <div class="book-links">
+        <button class="portal-link" @click="navigate('triage')"><ui-icon name="search"></ui-icon>智能导诊</button>
+        <button class="portal-link" @click="$refs.guide.showModal()"><ui-icon name="book"></ui-icon>挂号须知</button>
       </div>
       <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
       <div v-if="error" role="alert" class="error">{{ error }} <button @click="reload()">重新加载</button></div>
@@ -156,8 +230,25 @@
           </div>
         </section>
       </div>
+      </template>
     </div>
   </main>
+  <dialog ref="manual" class="instructions" aria-labelledby="manual-title">
+    <h2 id="manual-title">人工导诊</h2>
+    <p>请前往门诊楼一层大厅导诊台，向工作人员说明不适部位和持续时间。</p>
+    <p>课程演示地点，未接入真人咨询。</p>
+    <button class="primary" @click="$refs.manual.close()">返回导诊</button>
+  </dialog>
+  <dialog ref="switcher" class="role-list" aria-labelledby="switch-title">
+    <h2 id="switch-title">切换身份</h2>
+    <p v-if="sessionError" role="alert">{{ sessionError }}</p>
+    <button v-for="a in accounts" :key="a.key" :data-account="a.key" :disabled="connecting || user?.key === a.key"
+            @click="session(a.key)">
+      <strong>{{ a.name }}</strong>{{ a.department }} {{ roles[a.role] }}
+      <span v-if="user?.key === a.key">当前</span><ui-icon v-else name="next"></ui-icon>
+    </button>
+    <button class="secondary" @click="$refs.switcher.close()">返回</button>
+  </dialog>
   <footer>课程演示 · 医生、患者及号源均为模拟数据</footer>
   <dialog ref="dialog" aria-labelledby="question" @cancel="saving && $event.preventDefault()">
     <template v-if="pending">

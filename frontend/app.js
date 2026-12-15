@@ -17,28 +17,31 @@ function initialTheme() {
   }
 }
 
-async function request(path, options) {
-  const response = await fetch('/api' + path, options)
+async function request(path, options = {}) {
+  const response = await fetch('/api' + path, { cache: 'no-store', ...options })
+  if (response.status === 401) location.reload()
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}))
     throw new Error(detail.message || '门诊服务暂时不可用')
   }
-  if (!options) return response.json()
+  if (response.status === 200) return response.json()
 }
 
 const app = createApp({
   data() {
     return {
       themes, theme: initialTheme(), themeOpen: false,
-      patientName: '李明',
-      query: '', searching: false, directory: [], searchError: false, highlighted: -1,
-      doctorName: '', availableOnly: false, directoryBusy: false,
-      departments: [], department: null, slots: [], date: '', records: [],
-      history: false, pending: null, busy: true, saving: false,
-      notice: '', error: '', version: 0
+      roles, services, accounts: [], user: null, connecting: true, sessionError: '',
+      version: 0, ...visitState()
     }
   },
   computed: {
+    patientName() {
+      return this.user?.name
+    },
+    bookingPage() {
+      return this.page === 'booking' || this.history
+    },
     assetPrefix() {
       return this.theme === 'sketch' ? 'sketch-' : ''
     },
@@ -91,9 +94,64 @@ const app = createApp({
     }
   },
   mounted() {
-    this.reload()
+    this.session()
+    if ('BroadcastChannel' in window) {
+      this.channel = new BroadcastChannel('hospital.session')
+      this.channel.onmessage = () => location.reload()
+    }
   },
   methods: {
+    async session(key) {
+      this.connecting = true
+      this.sessionError = ''
+      try {
+        const logout = key === null
+        const data = await request('/session', logout ? { method: 'DELETE' } : key ? {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key })
+        } : {})
+        this.version++
+        document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())
+        Object.assign(this, visitState())
+        this.accounts = data?.accounts || this.accounts
+        this.user = data?.current || null
+        if (key !== undefined) this.channel?.postMessage('changed')
+        window.scrollTo(0, 0)
+      } catch {
+        this.sessionError = '无法确认身份，请检查本机服务后重试。'
+      } finally {
+        this.connecting = false
+      }
+    },
+    navigate(page, department = null) {
+      this.version++
+      this.page = page
+      this.history = page === 'history'
+      this.notice = this.error = ''
+      this.busy = this.searching = this.availableOnly = false
+      this.query = this.doctorName = ''
+      this.pending = null
+      if (this.bookingPage) {
+        this.department = department
+        this.slots = []
+        this.reload()
+      } else if (page === 'triage' && !this.departments.length) {
+        this.reload()
+      }
+      window.scrollTo(0, 0)
+    },
+    triage() {
+      this.suggestions = []
+      this.feedback = ''
+      if (!this.symptom.trim()) {
+        this.feedback = '请先描述主要不适和持续时间。'
+      } else if (/呼吸困难|胸痛|意识不清|昏迷|大出血/.test(this.symptom)) {
+        this.feedback = '如有紧急情况，请立即拨打 120 或前往急诊。'
+      } else {
+        this.suggestions = recommend(this.symptom, this.departments)
+        if (!this.suggestions.length) this.feedback = '暂未匹配到科室，请补充不适部位和具体症状，或咨询人工导诊。'
+      }
+    },
     closeThemes() {
       this.themeOpen = false
       this.$refs.themeButton.focus({ preventScroll: true })
@@ -180,6 +238,7 @@ const app = createApp({
       return period === 'AM' ? '上午' : '下午'
     },
     changeView(history) {
+      this.page = history ? 'history' : 'booking'
       this.history = history
       this.query = ''
       this.searching = false
@@ -197,7 +256,7 @@ const app = createApp({
       this.error = ''
       try {
         if (this.history) {
-          const records = await request('/appointments')
+          const records = await request('/appointments', { headers: { 'X-Demo-Account': this.user.key } })
           if (version === this.version) this.records = records
           return
         }
@@ -205,6 +264,7 @@ const app = createApp({
           const departments = await request('/departments')
           if (version !== this.version) return
           this.departments = departments
+          if (this.page === 'triage') return
           department = departments[0]
         }
         const slots = await request('/departments/' + department.id + '/slots')
@@ -231,18 +291,20 @@ const app = createApp({
       this.saving = true
       this.notice = ''
       let failure = ''
+      const headers = { 'X-Demo-Account': this.user.key }
       try {
         if (this.history) {
-          await request('/appointments/' + this.pending.id, { method: 'DELETE' })
+          await request('/appointments/' + this.pending.id, { method: 'DELETE', headers })
           this.notice = '已取消预约，号源已释放。'
         } else {
           const { doctorId, date, period } = this.pending
           await request('/appointments', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { ...headers, 'Content-Type': 'application/json' },
             body: JSON.stringify({ doctorId, date, period })
           })
           this.history = true
+          this.page = 'history'
           this.notice = '预约成功，请按预约时段到院就诊。'
         }
       } catch (error) {
@@ -270,7 +332,7 @@ app.component('portrait', {
         林知远: 'senior', 沈清禾: 'bun', 陈卓: 'short',
         宋嘉宁: 'bob', 许言: 'short', 苏文博: 'senior', 周舒: 'bun',
         江维: 'short', 顾明远: 'senior', 叶青: 'bob', 陆之恒: 'short',
-        徐安然: 'bun', 方晓: 'bob', 李明: 'patient'
+        徐安然: 'bun', 方晓: 'bob', 李明: 'patient', 王悦: 'bun', 周敏: 'senior'
       }
       return looks[this.name] || 'short'
     }

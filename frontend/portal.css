@@ -1,0 +1,82 @@
+.bar { gap: 12px; }
+.bar nav { margin-left: 20px; }
+.bar .theme-picker { margin-right: 0; }
+.portal-link { color: var(--teal); padding: 9px; white-space: nowrap; font-weight: 600; }
+.portal-link:hover, .role-list button:enabled:hover, .suggestion:hover { background: #00988810; }
+.swap b { color: var(--muted); border-right: 1px solid var(--line); padding-right: 10px; }
+.welcome.hero { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 16px 42px; gap: 8px; }
+.welcome h1 { letter-spacing: 0; }
+.welcome.hero p { letter-spacing: 0; font-size: 1.05rem; }
+.role-grid, .triage-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; }
+.role-list, .triage-grid section { padding: 24px 28px; }
+.role-list h2 { justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.role-list small, .service-item small, .suggestion small { font: 400 .95rem/1.5 "Microsoft YaHei",sans-serif; }
+.role-list button:not(.secondary) { justify-content: flex-start; width: 100%; gap: 12px; min-height: 60px; padding: 12px 6px; border-top: 1px solid var(--line); border-radius: 0; }
+.role-list .avatar { width: 54px; height: 54px; flex: none; }
+.role-list button span, .role-list button > .icon { display: flex; align-items: center; gap: 3px; color: var(--teal); margin-left: auto; }
+.role-list .secondary { width: 100%; margin-top: 12px; }
+.service-item, .suggestion { gap: 16px; text-align: left; justify-content: flex-start; padding: 26px 22px; }
+.service-item > :last-child, .suggestion b { margin-left: auto; white-space: nowrap; }
+.service-item:enabled:hover { outline: 2px solid var(--teal); }
+.service-symbol { flex: none; display: grid; place-items: center; width: 54px; height: 54px; background: #dbf6ef; color: #006f64; border-radius: 16px; }
+.service-item:nth-child(3n+2) .service-symbol { background: #e0edff; color: #2465ba; }
+.service-item:nth-child(3n) .service-symbol { background: #fff0d7; color: #a04f0e; }
+.service-symbol .icon, .suggestion > .icon:first-child { width: 28px; height: 28px; }
+.service-item:disabled .service-symbol { background: var(--line); color: var(--muted); }
+.service-item:disabled { color: var(--muted); }
+.service-item strong, .role-list strong, .suggestion strong { font-size: 1.22rem; }
+.service-item small, .suggestion small { display: block; margin-top: 4px; }
+.triage-grid { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+.triage-input textarea { margin-top: 16px; width: 100%; resize: vertical; border: 1px solid var(--muted); border-radius: 12px; padding: 14px; color: inherit; font: inherit; background: transparent; }
+.triage-input textarea:focus { outline: 2px solid var(--teal); }
+.examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 22px; }
+.examples button { padding: 6px 10px; background: #00988810; color: var(--teal); }
+.triage-input .primary { margin-right: 12px; }
+.triage-results p { margin-top: 20px; }
+.suggestion { width: 100%; padding: 20px 0; color: var(--teal); gap: 10px; }
+.suggestion + .suggestion, .caution { border-top: 1px solid var(--line); }
+.caution { padding-top: 16px; }
+.book-links { display: flex; justify-content: flex-end; gap: 10px; margin: 0 0 10px; }
+[data-skin="sketch"] .service-symbol { border: var(--edge); border-radius: var(--corner); }
+[data-skin="sketch"] :is(.service-item,.role-list,.suggestion) strong { font: bold 23px var(--pen); }
+[data-skin="simple"] .welcome.hero { height: auto; padding-block: 36px; }
+[data-skin="simple"] .service-item { padding: 24px 18px; }
+@media (max-width: 1150px) {
+  .bar { flex-wrap: wrap; height: auto; padding-block: 12px; gap: 6px; }
+  .bar nav { order: 4; margin: 0; width: 100%; height: 46px; }
+  .bar nav button { flex: 1; }
+  .role-grid { gap: 12px; }
+  .role-list, .service-item, .triage-grid section { padding: 18px; }
+  .service-item { gap: 10px; }
+  .service-symbol { width: 42px; height: 42px; }
+}
+@media (max-width: 940px) {
+  .role-grid, .triage-grid { grid-template-columns: 1fr; gap: 14px; }
+  .role-list .avatar { width: 42px; height: 42px; }
+  .role-list button:not(.secondary) { min-height: 50px; padding-block: 8px; }
+}
+@media (max-width: 760px) {
+  .bar .portal-link { padding: 8px 4px; gap: 4px; font-size: 15px; }
+  .bar .theme-toggle span, .bar .portal-link .icon { display: none; }
+  .bar .theme-toggle { padding: 7px; }
+  .bar .theme-options { right: -54px; }
+  .bar:not(:has(.swap)) .theme-options { right: 0; }
+  .bar .brand { font-size: 17px; gap: 4px; letter-spacing: 0; }
+  .bar .brand svg { width: 28px; }
+  .swap b { padding-right: 5px; }
+  .welcome.hero { height: 146px; padding-block: 18px; justify-content: flex-start; }
+  .welcome.hero h1 { font-size: 28px; }
+  .welcome.hero p { font-size: 14px; }
+  .service-item small { font-size: .86rem; }
+  .role-list h2 { font-size: 19px; }
+  .triage-input .primary { padding-inline: 12px; }
+  .suggestion { gap: 6px; }
+  .book-links { margin: 0; }
+}
+@media (max-width: 410px) {
+  .bar .brand svg { display: none; }
+  .bar { gap: 3px; }
+  .bar .portal-link { font-size: 14px; }
+  .service-item { padding: 16px 12px; }
+  .suggestion > .icon:first-child { display: none; }
+}

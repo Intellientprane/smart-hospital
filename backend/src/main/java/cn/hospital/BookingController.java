@@ -1,5 +1,6 @@
 package cn.hospital;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,8 +12,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api")
 public class BookingController {
-    // 第一版固定一个本地演示患者，由服务端选择就诊人。
-    private static final int DEMO_PATIENT = 1;
     private final BookingService service;
 
     public BookingController(BookingService service) {
@@ -30,20 +29,20 @@ public class BookingController {
     }
 
     @GetMapping("/appointments")
-    List<BookingService.Appointment> appointments() {
-        return service.appointments(DEMO_PATIENT);
+    List<BookingService.Appointment> appointments(HttpServletRequest request) {
+        return service.appointments(SessionController.require(request, "patient").id());
     }
 
     @PostMapping("/appointments")
     @ResponseStatus(HttpStatus.CREATED)
-    void book(@RequestBody BookingService.Booking booking) {
-        service.book(DEMO_PATIENT, booking);
+    void book(@RequestBody BookingService.Booking booking, HttpServletRequest request) {
+        service.book(SessionController.require(request, "patient").id(), booking);
     }
 
     @DeleteMapping("/appointments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void cancel(@PathVariable long id) {
-        service.cancel(DEMO_PATIENT, id);
+    void cancel(@PathVariable long id, HttpServletRequest request) {
+        service.cancel(SessionController.require(request, "patient").id(), id);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
