@@ -17,9 +17,16 @@ public class OperationLog {
     }
 
     public void record(String role, int actorId, String type, long objectId, String action, String result) {
+        record(role, actorId, type, objectId, action, result, null, null);
+    }
+
+    public void record(String role, int actorId, String type, long objectId, String action, String result,
+                       String before, String after) {
         db.sql("""
-                INSERT INTO operation_log(actor_role, actor_id, object_type, object_id, action, result, operated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """).params(role, actorId, type, objectId, action, result, LocalDateTime.now(clock)).update();
+                INSERT INTO operation_log(actor_role, actor_id, object_type, object_id, action, result, operated_at,
+                                          before_value, after_value)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """).params(role, actorId, type, objectId, action, result, LocalDateTime.now(clock), before, after)
+                .update();
     }
 }

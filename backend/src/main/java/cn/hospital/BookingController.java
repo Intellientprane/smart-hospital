@@ -45,6 +45,13 @@ public class BookingController {
         service.cancel(SessionController.require(request, "patient").id(), id);
     }
 
+    @PostMapping("/appointments/{id}/reschedule")
+    Map<String, String> reschedule(@PathVariable long id, @RequestBody BookingService.Booking target,
+                                   HttpServletRequest request) {
+        service.reschedule(SessionController.require(request, "patient").id(), id, target);
+        return Map.of("message", "改约成功");
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, String>> businessError(ResponseStatusException exception) {
         return ResponseEntity.status(exception.getStatusCode())

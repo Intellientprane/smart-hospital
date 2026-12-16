@@ -3,20 +3,20 @@ const services = {
   patient: [
     ['智能导诊', '根据不适选择科室', 'search', 'triage'],
     ['预约挂号', '查看未来 7 天号源', 'calendar', 'booking'],
-    ['我的预约', '查看记录或取消预约', 'list', 'history'],
+    ['我的预约', '查看记录、改约或取消', 'list', 'history'],
     ['门诊缴费', '费用明细与支付', 'book'],
     ['排队叫号', '签到与候诊进度', 'morning'],
     ['报告查询', '检查结果与历史对比', 'grid']
   ],
   staff: [
-    ['我的排班', '发布、加号与停诊', 'calendar'],
+    ['我的排班', '查看班次、发布、加号与停诊', 'calendar', 'staff-schedule'],
     ['门诊叫号', '候诊队列与过号处理', 'list'],
     ['报告审核', '审核与发布检查报告', 'book']
   ],
   admin: [
-    ['科室管理', '科室资料与门诊位置', 'grid'],
-    ['医生管理', '医生资料与所属科室', 'list'],
-    ['号源配置', '时段模板与放号规则', 'calendar']
+    ['科室管理', '科室资料与门诊位置', 'grid', 'admin-departments'],
+    ['医生管理', '医生资料与所属科室', 'list', 'admin-doctors'],
+    ['号源配置', '时段模板、放号规则与班次', 'calendar', 'admin-config']
   ]
 }
 
@@ -48,6 +48,15 @@ function visitState() {
     query: '', searching: false, directory: [], searchError: false, highlighted: -1,
     doctorName: '', availableOnly: false, directoryBusy: false,
     departments: [], department: null, slots: [], date: '', records: [],
-    pending: null, busy: false, saving: false, notice: '', error: ''
+    pending: null, busy: false, saving: false, notice: '', error: '',
+    // 第 3 天：医护排班与管理员配置状态，切换身份或退出时一并清空。
+    staffShifts: [], staffBusy: false, suspendTarget: null,
+    adminDepts: [], adminDoctors: [], templates: [], rule: null, adminShifts: [],
+    configTab: 'rule', adminBusy: false,
+    deptForm: { id: null, name: '', location: '' },
+    doctorForm: { id: null, departmentId: null, name: '', title: '', specialty: '' },
+    templateForm: { id: null, name: '', period: 'AM', startTime: '08:00', endTime: '12:00', capacity: '', enabled: true },
+    ruleForm: { horizonDays: '', defaultCapacity: '', maxAddPerShift: '' },
+    rescheduleRecord: null, rescheduleSlots: [], rescheduleBusy: false, rescheduleError: ''
   }
 }

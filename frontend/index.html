@@ -131,13 +131,13 @@
           </section>
         </div>
       </template>
-      <template v-else>
+      <template v-else-if="bookingPage">
       <div class="hero">
         <h1>{{ history ? '我的预约' : '预约挂号' }}<svg v-if="!simple" viewBox="0 0 110 36" aria-hidden="true">
           <path d="M1 20h16l5-8 7 19 9-27 6 16h13l5-6 9 10c7-6 12-10 12-15 0-7-9-9-12-2-4-7-13-5-13 2 0 5 6 10 13 15l5-4h27" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
           <circle cx="105" cy="19" r="3" fill="currentColor"/>
         </svg></h1>
-        <p v-if="!simple">{{ history ? '就诊日前可取消预约，取消后号源自动释放。' : '可预约未来 7 天的门诊，同一科室每天限约一次。' }}</p>
+        <p v-if="!simple">{{ history ? '就诊日前可取消或改约；门诊停诊时可退号或改约，号源自动释放。' : dates.length ? '可预约未来 ' + dates.length + ' 天的门诊，同一科室每天限约一次。' : '可预约未来 7 天的门诊，同一科室每天限约一次。' }}</p>
         <button v-if="history" class="primary" @click="changeView(false)">去挂号 <ui-icon name="next"></ui-icon></button>
         <form v-else role="search" @submit.prevent="search" @focusout="closeSearch" @keydown.esc="searching = false; highlighted = -1">
           <ui-icon name="search"></ui-icon>
@@ -175,9 +175,16 @@
             <strong>{{ item.department }} · {{ item.doctor }}</strong>
             <p><ui-icon name="calendar"></ui-icon>{{ item.date }} {{ weekday(item.date) }} {{ periodName(item.period) }} <span><ui-icon name="pin"></ui-icon>{{ item.location }}</span></p>
             <small>预约编号 {{ item.id }}　就诊人 {{ patientName }}</small>
+            <small v-if="item.canCancel && !item.suspended" class="deadline">取消时限：{{ item.date }} 0 点前可取消或改约</small>
+            <small v-if="item.suspended" class="deadline warn-text">门诊停诊：可不限时段退号，或改约到本科室其他号源</small>
           </div>
-          <span class="status" :class="{ muted: !item.canCancel }">{{ item.cancelled ? '已取消' : item.canCancel ? '已预约' : '已到就诊日' }}</span>
-          <button v-if="item.canCancel" class="secondary" @click="confirmAction(item)">取消预约</button>
+          <div class="record-side">
+            <span class="status" :class="{ muted: item.cancelled || (!item.canCancel && !item.suspended), warn: item.suspended }">{{ recordStatus(item) }}</span>
+            <div class="record-actions">
+              <button v-if="item.canReschedule" class="secondary" :disabled="saving" @click="openReschedule(item)">改约</button>
+              <button v-if="item.canCancel" class="secondary" :disabled="saving" @click="confirmAction(item)">{{ item.suspended ? '退号' : '取消预约' }}</button>
+            </div>
+          </div>
         </section>
       </template>
       <div v-else-if="department && dates.length" class="layout">
@@ -201,7 +208,7 @@
           </div>
           <div class="dates" role="group" :style="{ '--day': dates.indexOf(date) }" aria-label="选择就诊日期">
             <button v-for="(day, index) in dates" :key="day" :aria-pressed="day === date" @click="date = day"
-                    :aria-label="visitDay(day) + (dailyRemaining[day] ? '，余' + dailyRemaining[day] + '号' : '，已满')">
+                    :aria-label="visitDay(day) + (dailyRemaining[day] ? '，余' + dailyRemaining[day] + '号' : '，已满或停诊')">
               <span>{{ index === 0 ? '明天' : weekday(day) }}</span>
               <b><span v-if="simple" class="month">{{ day.slice(5, 7) }}/</span>{{ simple ? day.slice(8) : day.slice(5).replace('-', '/') }}</b>
               <small :class="{ full: !dailyRemaining[day] }">{{ dailyRemaining[day] ? '余' + dailyRemaining[day] : '已满' }}<span v-if="dailyRemaining[day]" class="unit">号</span></small>
@@ -217,19 +224,223 @@
                   <p>{{ doctor.specialty }}</p></div>
               </div>
               <transition-group name="slot" tag="div" class="times">
-                <button v-for="slot in doctor.slots" :key="slot.period" :disabled="busy || slot.remaining <= 0"
-                        :aria-label="doctor.name + ' ' + periodName(slot.period) + (slot.remaining ? ' 余' + slot.remaining + '号' : ' 已满')"
+                <button v-for="slot in doctor.slots" :key="slot.period" :disabled="busy || slot.suspended || slot.remaining <= 0"
+                        :class="{ stopped: slot.suspended }"
+                        :aria-label="doctor.name + ' ' + periodName(slot.period) + (slot.suspended ? ' 停诊' : slot.remaining ? ' 余' + slot.remaining + '号' : ' 已满')"
                         @click="confirmAction(slot)">
                   <ui-icon :name="slot.period === 'AM' ? 'morning' : 'afternoon'"></ui-icon>
                   {{ periodName(slot.period) }}
-                  <b>{{ slot.remaining > 0 ? '余 ' + slot.remaining + ' 号' : '已满' }}</b>
-                  <ui-icon v-if="slot.remaining > 0" name="next"></ui-icon>
+                  <b>{{ slot.suspended ? '停诊' : slot.remaining > 0 ? '余 ' + slot.remaining + ' 号' : '已满' }}</b>
+                  <ui-icon v-if="!slot.suspended && slot.remaining > 0" name="next"></ui-icon>
                 </button>
               </transition-group>
             </div>
           </div>
         </section>
       </div>
+      </template>
+      <template v-else-if="page === 'staff-schedule'">
+        <div class="hero welcome">
+          <h1>我的排班</h1>
+          <p>{{ user.department }} {{ user.name }}，发布待开放班次、临时加号或停诊，患者端号源与余量实时同步。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadStaff">重新加载</button></div>
+        <p v-if="staffBusy && !staffShifts.length" class="panel empty" role="status">正在读取我的排班…</p>
+        <section v-else-if="!staffShifts.length && !error" class="panel empty">
+          <ui-icon name="calendar"></ui-icon><h2>暂无排班</h2><p>请联系管理员在“号源配置”中按规则生成未来班次。</p>
+        </section>
+        <div v-else class="shift-list" aria-label="我的排班列表">
+          <article v-for="s in staffShifts" :key="s.id" class="panel shift-row">
+            <div class="shift-when">
+              <strong>{{ visitDay(s.date) }} {{ periodName(s.period) }}</strong>
+              <span>{{ s.departmentName }} · {{ s.doctorName }}</span>
+            </div>
+            <div class="shift-meta">
+              <span class="tag" :class="shiftStatusClass(s.status)">{{ shiftStatusName(s.status) }}</span>
+              <p>号量 {{ s.capacity }} · 已约 {{ s.booked }} · 剩余 {{ s.remaining }}</p>
+              <small v-if="s.status === 'OPEN'">已加号 {{ s.added }}/{{ s.maxAdd }}（每班次加号上限，重启后仍保留）</small>
+              <small v-else-if="s.status === 'DRAFT'">待发布：发布后才对患者开放预约</small>
+              <small v-else>已停诊：原预约保留并标记停诊，患者可改约或退号</small>
+            </div>
+            <div class="row-actions">
+              <button v-if="s.status === 'DRAFT'" class="primary" :disabled="saving" @click="publishShift(s)">发布</button>
+              <template v-if="s.status === 'OPEN'">
+                <button class="secondary" :disabled="saving || s.added >= s.maxAdd" @click="addSlot(s)">加 1 号</button>
+                <button class="secondary" :disabled="saving" @click="askSuspend(s)">停诊</button>
+              </template>
+            </div>
+          </article>
+        </div>
+      </template>
+      <template v-else-if="page === 'admin-departments'">
+        <div class="hero welcome">
+          <h1>科室管理</h1>
+          <p>新增、修改或删除科室；保存后挂号页与智能导诊同步使用最新名称和位置。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadAdminDepartments">重新加载</button></div>
+        <section class="panel manage-panel">
+          <h2>{{ deptForm.id ? '编辑科室 #' + deptForm.id : '新增科室' }}</h2>
+          <form class="manage-form" novalidate @submit.prevent="saveDepartment">
+            <label>科室名称<input v-model.trim="deptForm.name" maxlength="32" placeholder="例如 康复医学科"></label>
+            <label>门诊位置<input v-model.trim="deptForm.location" maxlength="48" placeholder="例如 门诊楼 4 层 A 区"></label>
+            <div class="form-actions">
+              <button class="primary" :disabled="saving">{{ saving ? '保存中…' : deptForm.id ? '保存修改' : '新增科室' }}</button>
+              <button v-if="deptForm.id" type="button" class="secondary" :disabled="saving" @click="resetDeptForm">取消编辑</button>
+            </div>
+          </form>
+          <p class="manage-hint">科室名称与位置必填且不可重名；名下仍有医生的科室不能删除，需先到“医生管理”调整所属科室。新增、修改、删除均记录操作者、时间与前后值。</p>
+        </section>
+        <p v-if="adminBusy && !adminDepts.length" class="panel empty" role="status">正在读取科室…</p>
+        <section v-else class="manage-list" aria-label="科室列表">
+          <article v-for="d in adminDepts" :key="d.id" class="panel manage-row">
+            <span class="dept-icon" :data-id="d.id <= 6 ? d.id : 1"><ui-icon :name="'dept' + (d.id <= 6 ? d.id : 1)"></ui-icon></span>
+            <div class="manage-main">
+              <strong>{{ d.name }} <small>编号 {{ d.id }}</small></strong>
+              <p><ui-icon name="pin"></ui-icon>{{ d.location }} · {{ d.doctorCount }} 名医生</p>
+            </div>
+            <div class="row-actions">
+              <button class="secondary" :disabled="saving" @click="editDepartment(d)">编辑</button>
+              <button class="secondary" :disabled="saving" @click="removeDepartment(d)">删除</button>
+            </div>
+          </article>
+        </section>
+      </template>
+      <template v-else-if="page === 'admin-doctors'">
+        <div class="hero welcome">
+          <h1>医生管理</h1>
+          <p>维护医生姓名、职称、擅长方向与所属科室；已有预约或排班记录的医生不能删除。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadAdminDoctors">重新加载</button></div>
+        <section class="panel manage-panel">
+          <h2>{{ doctorForm.id ? '编辑医生 #' + doctorForm.id : '新增医生' }}</h2>
+          <form class="manage-form" novalidate @submit.prevent="saveDoctor">
+            <label>所属科室
+              <select v-model="doctorForm.departmentId">
+                <option :value="null" disabled>请选择科室</option>
+                <option v-for="d in adminDepts" :key="d.id" :value="d.id">{{ d.name }}</option>
+              </select>
+            </label>
+            <label>姓名<input v-model.trim="doctorForm.name" maxlength="16" placeholder="医生姓名"></label>
+            <label>职称<input v-model.trim="doctorForm.title" maxlength="16" placeholder="例如 主治医师"></label>
+            <label class="wide">擅长方向<input v-model.trim="doctorForm.specialty" maxlength="80" placeholder="例如 运动损伤与关节康复"></label>
+            <div class="form-actions">
+              <button class="primary" :disabled="saving">{{ saving ? '保存中…' : doctorForm.id ? '保存修改' : '新增医生' }}</button>
+              <button v-if="doctorForm.id" type="button" class="secondary" :disabled="saving" @click="resetDoctorForm">取消编辑</button>
+            </div>
+          </form>
+          <p class="manage-hint">新增医生不会自动出现在患者端：需到“号源配置”生成缺失班次并由管理员或医生本人发布后，患者才能预约。医护登录账号仍为原第 2 天提供的医生 21、22。</p>
+        </section>
+        <p v-if="adminBusy && !adminDoctors.length" class="panel empty" role="status">正在读取医生…</p>
+        <section v-else class="manage-list" aria-label="医生列表">
+          <article v-for="d in adminDoctors" :key="d.id" class="panel manage-row">
+            <div class="manage-main">
+              <strong>{{ d.name }} <small>{{ d.title }}</small> <small>编号 {{ d.id }}</small></strong>
+              <p>{{ d.departmentName }} · {{ d.specialty }}</p>
+            </div>
+            <div class="row-actions">
+              <button class="secondary" :disabled="saving" @click="editDoctor(d)">编辑</button>
+              <button class="secondary" :disabled="saving" @click="removeDoctor(d)">删除</button>
+            </div>
+          </article>
+        </section>
+      </template>
+      <template v-else-if="page === 'admin-config'">
+        <div class="hero welcome">
+          <h1>号源配置</h1>
+          <p>放号规则与上下午模板决定新生成班次的号量；已生成班次可逐班调整，患者端余量随之同步。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadAdminConfig">重新加载</button></div>
+        <div class="seg-tabs" role="tablist" aria-label="号源配置分区">
+          <button role="tab" :aria-selected="configTab === 'rule'" @click="configTab = 'rule'">放号规则</button>
+          <button role="tab" :aria-selected="configTab === 'templates'" @click="configTab = 'templates'">上下午模板</button>
+          <button role="tab" :aria-selected="configTab === 'shifts'" @click="configTab = 'shifts'">班次号量<span v-if="adminShifts.length"> {{ adminShifts.length }}</span></button>
+        </div>
+        <p v-if="adminBusy && !rule" class="panel empty" role="status">正在读取号源配置…</p>
+        <template v-else>
+          <section v-show="configTab === 'rule'" class="panel manage-panel">
+            <h2>放号规则</h2>
+            <form class="manage-form" novalidate @submit.prevent="saveRule">
+              <label>放号天数（1～14 天）<input type="number" min="1" max="14" step="1" v-model.number="ruleForm.horizonDays"></label>
+              <label>默认号量（1～200）<input type="number" min="1" max="200" step="1" v-model.number="ruleForm.defaultCapacity"></label>
+              <label>单班次加号上限（0～50）<input type="number" min="0" max="50" step="1" v-model.number="ruleForm.maxAddPerShift"></label>
+              <div class="form-actions"><button class="primary" :disabled="saving">{{ saving ? '保存中…' : '保存规则' }}</button></div>
+            </form>
+            <p class="manage-hint">放号天数决定患者可预约与生成班次的范围；默认号量只在某一时段没有启用模板时兜底；加号上限约束医护每次加号累计数量。负数、空值或越界会指出具体字段。</p>
+          </section>
+          <template v-if="configTab === 'templates'">
+            <section class="panel manage-panel">
+              <h2>{{ templateForm.id ? '编辑模板 #' + templateForm.id : '新增上下午模板' }}</h2>
+              <form class="manage-form" novalidate @submit.prevent="saveTemplate">
+                <label>模板名称<input v-model.trim="templateForm.name" maxlength="32" placeholder="例如 上午门诊"></label>
+                <label>时段
+                  <select v-model="templateForm.period">
+                    <option value="AM">上午</option>
+                    <option value="PM">下午</option>
+                  </select>
+                </label>
+                <label>开始时间<input type="time" v-model="templateForm.startTime"></label>
+                <label>结束时间<input type="time" v-model="templateForm.endTime"></label>
+                <label>模板号量（1～200）<input type="number" min="1" max="200" step="1" v-model.number="templateForm.capacity" placeholder="1～200"></label>
+                <label class="check"><input type="checkbox" v-model="templateForm.enabled"> 启用（参与生成班次）</label>
+                <div class="form-actions">
+                  <button class="primary" :disabled="saving">{{ saving ? '保存中…' : templateForm.id ? '保存修改' : '新增模板' }}</button>
+                  <button v-if="templateForm.id" type="button" class="secondary" :disabled="saving" @click="resetTemplateForm">取消编辑</button>
+                </div>
+              </form>
+              <p class="manage-hint">校验：名称、时段、时间、号量必填；结束时间须晚于开始时间；号量 1～200 的整数；已启用模板的时段不能重叠，同一时段仅可启用一个模板。修改模板只影响之后新生成的班次。</p>
+            </section>
+            <section class="manage-list" aria-label="模板列表">
+              <article v-for="t in templates" :key="t.id" class="panel manage-row">
+                <div class="manage-main">
+                  <strong>{{ t.name }} <span class="tag" :class="t.enabled ? 'open' : 'draft'">{{ t.enabled ? '启用' : '停用' }}</span></strong>
+                  <p>{{ t.period === 'AM' ? '上午' : '下午' }} {{ t.startTime }}–{{ t.endTime }} · 模板号量 {{ t.capacity }}</p>
+                </div>
+                <div class="row-actions">
+                  <button class="secondary" :disabled="saving" @click="editTemplate(t)">编辑</button>
+                  <button class="secondary" :disabled="saving" @click="removeTemplate(t)">删除</button>
+                </div>
+              </article>
+            </section>
+          </template>
+          <template v-if="configTab === 'shifts'">
+            <section class="panel manage-panel">
+              <div class="manage-toolbar">
+                <div>
+                  <h2>班次与号量</h2>
+                  <p class="manage-hint">明日起 {{ rule ? rule.horizonDays : 7 }} 天共 {{ adminShifts.length }} 个班次。重复生成不会叠加已有号量；新生成班次为“待发布”，发布后患者可见。</p>
+                </div>
+                <button class="primary" :disabled="saving" @click="generateShifts">{{ saving ? '处理中…' : '按规则生成缺失班次' }}</button>
+              </div>
+            </section>
+            <section v-if="!adminShifts.length" class="panel empty">
+              <ui-icon name="calendar"></ui-icon><h2>未来班次为空</h2><p>点击“按规则生成缺失班次”按当前模板与规则创建。</p>
+            </section>
+            <section v-else class="manage-list" aria-label="班次列表">
+              <article v-for="s in adminShifts" :key="s.id" class="panel shift-row">
+                <div class="shift-when">
+                  <strong>{{ visitDay(s.date) }} {{ periodName(s.period) }}</strong>
+                  <span>{{ s.departmentName }} · {{ s.doctorName }}</span>
+                </div>
+                <div class="shift-meta">
+                  <span class="tag" :class="shiftStatusClass(s.status)">{{ shiftStatusName(s.status) }}</span>
+                  <small>已约 {{ s.booked }} · 已加号 {{ s.added }} · 当前号量 {{ s.capacity }} · 剩余 {{ s.remaining }}</small>
+                </div>
+                <form class="capacity-form" novalidate @submit.prevent="saveShiftCapacity(s)">
+                  <label>号量
+                    <input type="number" min="1" max="200" step="1" v-model.number="s.editCapacity"
+                           :disabled="s.status === 'SUSPENDED'" :aria-label="visitDay(s.date) + ' ' + periodName(s.period) + ' ' + s.doctorName + ' 号量'">
+                  </label>
+                  <button class="secondary" type="submit" :disabled="saving || s.status === 'SUSPENDED'">保存号量</button>
+                </form>
+                <button v-if="s.status === 'DRAFT'" class="primary" :disabled="saving" @click="adminPublish(s)">发布</button>
+              </article>
+            </section>
+          </template>
+        </template>
       </template>
     </div>
   </main>
@@ -252,7 +463,7 @@
   <footer>课程演示 · 医生、患者及号源均为模拟数据</footer>
   <dialog ref="dialog" aria-labelledby="question" @cancel="saving && $event.preventDefault()">
     <template v-if="pending">
-      <h2 id="question"><ui-icon name="calendar"></ui-icon>{{ history ? '确定取消这次预约？' : '确认预约信息' }}</h2>
+      <h2 id="question"><ui-icon name="calendar"></ui-icon>{{ history ? (pending.suspended ? '确定退号？' : '确定取消这次预约？') : '确认预约信息' }}</h2>
       <div class="summary">
         <portrait v-if="!simple" :name="pending.doctor || pending.name"></portrait>
         <div><strong>{{ pending.doctor || pending.name }}</strong><p>{{ pending.department || department.name }}</p></div>
@@ -262,19 +473,56 @@
         <dt>就诊时间</dt><dd>{{ simple ? visitDay(pending.date) : pending.date }} {{ periodName(pending.period) }}</dd>
         <dt>就诊地点</dt><dd>{{ pending.location || department.location }}</dd>
       </dl>
+      <p v-if="history" class="dialog-hint">{{ pending.suspended ? '该班次已停诊：退号后释放占用，原记录保留为“已取消”。' : '取消时限：' + pending.date + ' 0 点前。取消后号源立即释放，本预约不可恢复。' }}</p>
       <div class="actions">
         <button class="secondary" :disabled="saving" @click="$refs.dialog.close()">返回</button>
         <button class="primary" :disabled="saving" @click="submit">
-          {{ saving ? '处理中…' : history ? '确认取消' : '确认预约' }}
+          {{ saving ? '处理中…' : history ? (pending.suspended ? '确认退号' : '确认取消') : '确认预约' }}
         </button>
       </div>
     </template>
   </dialog>
+  <dialog ref="rescheduleDialog" class="reschedule-dialog" aria-labelledby="reschedule-title" @cancel="saving && $event.preventDefault()">
+    <h2 id="reschedule-title"><ui-icon name="calendar"></ui-icon>改约号源</h2>
+    <template v-if="rescheduleRecord">
+      <p class="dialog-hint">原预约：{{ rescheduleRecord.department }} · {{ rescheduleRecord.doctor }}，{{ visitDay(rescheduleRecord.date) }} {{ periodName(rescheduleRecord.period) }}（编号 {{ rescheduleRecord.id }}）。选择本科室其他有余号的时段，改约后预约编号与就诊单不变。</p>
+      <p v-if="rescheduleBusy" role="status">正在读取可改约号源…</p>
+      <div v-else-if="rescheduleError" class="error" role="alert">{{ rescheduleError }}</div>
+      <p v-else-if="!rescheduleSlots.length" class="reschedule-empty">本科室暂无可改约的其他号源，可退号后改约其他科室。</p>
+      <div v-else class="reschedule-list" role="list">
+        <button v-for="slot in rescheduleSlots" :key="slot.doctorId + slot.date + slot.period" role="listitem"
+                class="reschedule-option" :disabled="saving" @click="chooseReschedule(slot)">
+          <span><strong>{{ slot.name }}</strong><small>{{ visitDay(slot.date) }} {{ periodName(slot.period) }}</small></span>
+          <b>余 {{ slot.remaining }} 号</b>
+        </button>
+      </div>
+    </template>
+    <div class="actions">
+      <button class="secondary" :disabled="saving" @click="closeReschedule">返回</button>
+    </div>
+  </dialog>
+  <dialog ref="suspendDialog" aria-labelledby="suspend-title" @cancel="saving && $event.preventDefault()">
+    <h2 id="suspend-title"><ui-icon name="calendar"></ui-icon>确认停诊该班次？</h2>
+    <template v-if="suspendTarget">
+      <div class="summary">
+        <div>
+          <strong>{{ visitDay(suspendTarget.date) }} {{ periodName(suspendTarget.period) }}</strong>
+          <p>{{ suspendTarget.departmentName }} · {{ suspendTarget.doctorName }}</p>
+        </div>
+      </div>
+      <p v-if="suspendTarget.booked" class="dialog-hint">该班次已有 {{ suspendTarget.booked }} 笔有效预约：原记录保留并标记“门诊停诊”，患者端不能再预约，可在“我的预约”中改约或退号。</p>
+      <p v-else class="dialog-hint">停诊后患者端显示“停诊”且不能预约，该班次不能继续加号。</p>
+    </template>
+    <div class="actions">
+      <button class="secondary" :disabled="saving" @click="$refs.suspendDialog.close()">返回</button>
+      <button class="primary" :disabled="saving" @click="confirmSuspend">{{ saving ? '处理中…' : '确认停诊' }}</button>
+    </div>
+  </dialog>
   <dialog ref="guide" class="instructions" aria-labelledby="rules">
     <h2 id="rules">挂号须知</h2>
-    <h3>预约时间</h3><p>每天开放明天起连续 7 天的门诊，可选择上午或下午。</p>
+    <h3>预约时间</h3><p>每天开放明天起连续 7 天的门诊，可选择上午或下午；实际天数与号量以当日放号为准。</p>
     <h3>预约限制</h3><p>同一就诊人每天在同一科室限约一次。提交时以系统显示的最新余号为准。</p>
-    <h3>取消与改约</h3><p>就诊日前，可在“我的预约”中取消并重新选择时段。</p>
+    <h3>取消与改约</h3><p>就诊日前（就诊日 0 点前）可在“我的预约”中取消或改约；门诊停诊时可退号或改约，不受该时限限制，原预约编号保留，原班次号源自动释放。</p>
     <button class="primary" @click="$refs.guide.close()">知道了</button>
   </dialog>
 </div>

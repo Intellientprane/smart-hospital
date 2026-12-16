@@ -123,6 +123,18 @@ const app = createApp({
         this.connecting = false
       }
     },
+    authHeaders(extra = {}) {
+      return { 'X-Demo-Account': this.user?.key || '', ...extra }
+    },
+    jsonHeaders() {
+      return this.authHeaders({ 'Content-Type': 'application/json' })
+    },
+    num(value) {
+      return value === '' || value === null || value === undefined ? null : Number(value)
+    },
+    errorText(error, fallback) {
+      return error instanceof TypeError ? '连接中断，请检查本机服务后重试。' : (error?.message || fallback)
+    },
     navigate(page, department = null) {
       this.version++
       this.page = page
@@ -131,12 +143,34 @@ const app = createApp({
       this.busy = this.searching = this.availableOnly = false
       this.query = this.doctorName = ''
       this.pending = null
+      this.suspendTarget = null
+      this.rescheduleRecord = null
+      this.rescheduleSlots = []
+      this.rescheduleError = ''
       if (this.bookingPage) {
         this.department = department
         this.slots = []
         this.reload()
-      } else if (page === 'triage' && !this.departments.length) {
-        this.reload()
+      } else if (page === 'triage') {
+        if (!this.departments.length) this.reload()
+      } else if (page === 'staff-schedule') {
+        this.staffShifts = []
+        this.loadStaff()
+      } else if (page === 'admin-departments') {
+        this.deptForm = { id: null, name: '', location: '' }
+        this.adminDepts = []
+        this.loadAdminDepartments()
+      } else if (page === 'admin-doctors') {
+        this.doctorForm = { id: null, departmentId: null, name: '', title: '', specialty: '' }
+        this.adminDoctors = []
+        this.loadAdminDoctors()
+      } else if (page === 'admin-config') {
+        this.configTab = 'rule'
+        this.rule = null
+        this.adminShifts = []
+        this.templates = []
+        this.resetTemplateForm()
+        this.loadAdminConfig()
       }
       window.scrollTo(0, 0)
     },
@@ -189,7 +223,7 @@ const app = createApp({
       try {
         const groups = await Promise.all(this.departments.map(async department => {
           const slots = await request('/departments/' + department.id + '/slots')
-          const names = new Set(slots.map(slot => slot.name))
+          const names = new Set(slots.filter(slot => !slot.suspended).map(slot => slot.name))
           return [...names].map(name => ({ name, department }))
         }))
         this.directory = groups.flat()
@@ -237,6 +271,17 @@ const app = createApp({
     periodName(period) {
       return period === 'AM' ? '上午' : '下午'
     },
+    shiftStatusName(status) {
+      return { DRAFT: '待发布', OPEN: '已发布', SUSPENDED: '已停诊' }[status] || status
+    },
+    shiftStatusClass(status) {
+      return { DRAFT: 'draft', OPEN: 'open', SUSPENDED: 'suspended' }[status] || ''
+    },
+    recordStatus(item) {
+      if (item.cancelled) return '已取消'
+      if (item.suspended) return '门诊停诊'
+      return item.canReschedule ? '已预约' : '已到就诊日'
+    },
     changeView(history) {
       this.page = history ? 'history' : 'booking'
       this.history = history
@@ -244,6 +289,7 @@ const app = createApp({
       this.searching = false
       this.doctorName = ''
       this.notice = ''
+      this.error = ''
       this.reload()
     },
     selectDepartment(department, doctorName = '') {
@@ -256,7 +302,7 @@ const app = createApp({
       this.error = ''
       try {
         if (this.history) {
-          const records = await request('/appointments', { headers: { 'X-Demo-Account': this.user.key } })
+          const records = await request('/appointments', { headers: this.authHeaders() })
           if (version === this.version) this.records = records
           return
         }
@@ -264,6 +310,7 @@ const app = createApp({
           const departments = await request('/departments')
           if (version !== this.version) return
           this.departments = departments
+          this.directory = []
           if (this.page === 'triage') return
           department = departments[0]
         }
@@ -291,11 +338,12 @@ const app = createApp({
       this.saving = true
       this.notice = ''
       let failure = ''
-      const headers = { 'X-Demo-Account': this.user.key }
+      const headers = this.authHeaders()
       try {
         if (this.history) {
+          const refund = this.pending.suspended
           await request('/appointments/' + this.pending.id, { method: 'DELETE', headers })
-          this.notice = '已取消预约，号源已释放。'
+          this.notice = refund ? '已退号，原停诊预约不再占用号源。' : '已取消预约，号源已释放。'
         } else {
           const { doctorId, date, period } = this.pending
           await request('/appointments', {
@@ -315,6 +363,426 @@ const app = createApp({
       }
       await this.reload()
       if (failure) this.error = failure
+    },
+    async openReschedule(item) {
+      if (this.rescheduleBusy || this.saving) return
+      this.rescheduleRecord = item
+      this.rescheduleSlots = []
+      this.rescheduleError = ''
+      await this.$nextTick()
+      this.$refs.rescheduleDialog.showModal()
+      this.rescheduleBusy = true
+      try {
+        const slots = await request('/departments/' + item.departmentId + '/slots')
+        if (this.rescheduleRecord !== item) return
+        this.rescheduleSlots = slots.filter(slot => !slot.suspended && slot.remaining > 0 &&
+          !(slot.doctorId === item.doctorId && slot.date === item.date && slot.period === item.period))
+      } catch (error) {
+        if (this.rescheduleRecord === item) this.rescheduleError = this.errorText(error, '读取可改约号源失败，请重试。')
+      } finally {
+        this.rescheduleBusy = false
+      }
+    },
+    closeReschedule() {
+      if (this.saving) return
+      this.$refs.rescheduleDialog.close()
+      this.rescheduleRecord = null
+    },
+    async chooseReschedule(slot) {
+      const record = this.rescheduleRecord
+      if (this.saving || !record) return
+      this.saving = true
+      this.notice = ''
+      this.rescheduleError = ''
+      let moved = false
+      try {
+        await request('/appointments/' + record.id + '/reschedule', {
+          method: 'POST',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({ doctorId: slot.doctorId, date: slot.date, period: slot.period })
+        })
+        this.notice = '改约成功：' + slot.name + ' ' + this.visitDay(slot.date) + ' ' + this.periodName(slot.period) + '，原预约编号 ' + record.id + ' 保留。'
+        moved = true
+      } catch (error) {
+        this.rescheduleError = this.errorText(error, '连接中断，请刷新“我的预约”确认结果。')
+      } finally {
+        this.saving = false
+      }
+      if (moved) {
+        this.$refs.rescheduleDialog.close()
+        this.rescheduleRecord = null
+        await this.reload()
+      }
+    },
+    // ----- 医护：我的排班 -----
+    async loadStaff() {
+      const version = ++this.version
+      this.staffBusy = true
+      this.error = ''
+      try {
+        const data = await request('/staff/schedules', { headers: this.authHeaders() })
+        if (version === this.version) this.staffShifts = data
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取排班失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.staffBusy = false
+      }
+    },
+    async staffAction(shift, action, body, success) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/staff/schedules/' + shift.id + '/' + action, {
+          method: 'POST',
+          headers: body ? this.jsonHeaders() : this.authHeaders(),
+          body: body ? JSON.stringify(body) : undefined
+        })
+        this.notice = success
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '操作失败，请刷新排班后重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadStaff()
+    },
+    publishShift(shift) {
+      this.staffAction(shift, 'publish', null, '已发布 ' + this.visitDay(shift.date) + ' ' + this.periodName(shift.period) + ' 班次，患者端可预约。')
+    },
+    addSlot(shift) {
+      this.staffAction(shift, 'add', { count: 1 }, this.visitDay(shift.date) + ' ' + this.periodName(shift.period) + ' 已加 1 号，患者端余量同步为 ' + (shift.remaining + 1) + '。')
+    },
+    async askSuspend(shift) {
+      this.suspendTarget = shift
+      await this.$nextTick()
+      this.$refs.suspendDialog.showModal()
+    },
+    async confirmSuspend() {
+      const shift = this.suspendTarget
+      if (!shift || this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/staff/schedules/' + shift.id + '/suspend', { method: 'POST', headers: this.authHeaders() })
+        this.notice = shift.booked
+          ? '已停诊：' + shift.booked + ' 笔已预约保留并标记“门诊停诊”，患者可改约或退号。'
+          : '已停诊：患者端不再开放该班次。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '操作失败，请刷新排班后重试。')
+      } finally {
+        this.$refs.suspendDialog.close()
+        this.suspendTarget = null
+        this.saving = false
+      }
+      if (ok) await this.loadStaff()
+    },
+    // ----- 管理员：科室管理 -----
+    async loadAdminDepartments() {
+      const version = ++this.version
+      this.adminBusy = true
+      this.error = ''
+      try {
+        const data = await request('/admin/departments', { headers: this.authHeaders() })
+        if (version === this.version) this.adminDepts = data
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取科室失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.adminBusy = false
+      }
+    },
+    editDepartment(d) {
+      this.deptForm = { id: d.id, name: d.name, location: d.location }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    resetDeptForm() {
+      this.deptForm = { id: null, name: '', location: '' }
+    },
+    async saveDepartment() {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      const editing = this.deptForm.id
+      try {
+        await request(editing ? '/admin/departments/' + editing : '/admin/departments', {
+          method: editing ? 'PUT' : 'POST',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({ name: this.deptForm.name, location: this.deptForm.location })
+        })
+        this.notice = editing ? '科室 #' + editing + ' 已更新，挂号页与导诊同步生效。' : '已新增科室「' + this.deptForm.name + '」。'
+        this.resetDeptForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '保存失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminDepartments()
+    },
+    async removeDepartment(d) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/departments/' + d.id, { method: 'DELETE', headers: this.authHeaders() })
+        this.notice = '已删除科室「' + d.name + '」。'
+        if (this.deptForm.id === d.id) this.resetDeptForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '删除失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminDepartments()
+    },
+    // ----- 管理员：医生管理 -----
+    async loadAdminDoctors() {
+      const version = ++this.version
+      this.adminBusy = true
+      this.error = ''
+      try {
+        const [doctors, depts] = await Promise.all([
+          request('/admin/doctors', { headers: this.authHeaders() }),
+          request('/admin/departments', { headers: this.authHeaders() })
+        ])
+        if (version !== this.version) return
+        this.adminDoctors = doctors
+        this.adminDepts = depts
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取医生列表失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.adminBusy = false
+      }
+    },
+    editDoctor(d) {
+      this.doctorForm = {
+        id: d.id, departmentId: d.departmentId, name: d.name, title: d.title, specialty: d.specialty
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    resetDoctorForm() {
+      this.doctorForm = { id: null, departmentId: null, name: '', title: '', specialty: '' }
+    },
+    async saveDoctor() {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      const editing = this.doctorForm.id
+      const payload = {
+        departmentId: this.doctorForm.departmentId,
+        name: this.doctorForm.name,
+        title: this.doctorForm.title,
+        specialty: this.doctorForm.specialty
+      }
+      try {
+        await request(editing ? '/admin/doctors/' + editing : '/admin/doctors', {
+          method: editing ? 'PUT' : 'POST',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify(payload)
+        })
+        this.notice = editing ? '医生 #' + editing + ' 资料已更新。' : '已新增医生「' + payload.name + '」，生成并发布其班次后患者可见。'
+        this.resetDoctorForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '保存失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminDoctors()
+    },
+    async removeDoctor(d) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/doctors/' + d.id, { method: 'DELETE', headers: this.authHeaders() })
+        this.notice = '已删除医生「' + d.name + '」。'
+        if (this.doctorForm.id === d.id) this.resetDoctorForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '删除失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminDoctors()
+    },
+    // ----- 管理员：号源配置 -----
+    async loadAdminConfig() {
+      const version = ++this.version
+      this.adminBusy = true
+      this.error = ''
+      try {
+        const [templates, rule, shifts] = await Promise.all([
+          request('/admin/templates', { headers: this.authHeaders() }),
+          request('/admin/rules', { headers: this.authHeaders() }),
+          request('/admin/schedules', { headers: this.authHeaders() })
+        ])
+        if (version !== this.version) return
+        this.templates = templates
+        this.rule = rule
+        this.ruleForm = {
+          horizonDays: rule.horizonDays, defaultCapacity: rule.defaultCapacity, maxAddPerShift: rule.maxAddPerShift
+        }
+        this.adminShifts = shifts.map(shift => ({ ...shift, editCapacity: shift.capacity }))
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取号源配置失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.adminBusy = false
+      }
+    },
+    async saveRule() {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/rules', {
+          method: 'PUT',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({
+            horizonDays: this.num(this.ruleForm.horizonDays),
+            defaultCapacity: this.num(this.ruleForm.defaultCapacity),
+            maxAddPerShift: this.num(this.ruleForm.maxAddPerShift)
+          })
+        })
+        this.notice = '放号规则已保存，新的查询与生成按此规则执行。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '保存失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
+    },
+    editTemplate(t) {
+      this.templateForm = {
+        id: t.id, name: t.name, period: t.period, startTime: t.startTime,
+        endTime: t.endTime, capacity: t.capacity, enabled: t.enabled
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    resetTemplateForm() {
+      this.templateForm = {
+        id: null, name: '', period: 'AM', startTime: '08:00', endTime: '12:00', capacity: '', enabled: true
+      }
+    },
+    async saveTemplate() {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      const editing = this.templateForm.id
+      const f = this.templateForm
+      try {
+        await request(editing ? '/admin/templates/' + editing : '/admin/templates', {
+          method: editing ? 'PUT' : 'POST',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({
+            name: f.name, period: f.period, startTime: f.startTime, endTime: f.endTime,
+            capacity: this.num(f.capacity), enabled: !!f.enabled
+          })
+        })
+        this.notice = editing
+          ? '模板 #' + editing + ' 已更新；只影响之后新生成的班次，已生成班次号量不变。'
+          : '已新增模板「' + f.name + '」。'
+        this.resetTemplateForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '保存失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
+    },
+    async removeTemplate(t) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/templates/' + t.id, { method: 'DELETE', headers: this.authHeaders() })
+        this.notice = '已删除模板「' + t.name + '」。'
+        if (this.templateForm.id === t.id) this.resetTemplateForm()
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '删除失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
+    },
+    async generateShifts() {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        const result = await request('/admin/schedules/generate', { method: 'POST', headers: this.authHeaders() })
+        this.notice = result.created
+          ? '已生成 ' + result.created + ' 个待发布班次（未来 ' + result.horizonDays + ' 天），已有 ' + result.skipped + ' 个班次保持不变。发布后患者可见。'
+          : '没有新增班次：未来 ' + result.horizonDays + ' 天的 ' + result.skipped + ' 个班次均已存在，保持不变，未叠加号量。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '生成失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
+    },
+    async saveShiftCapacity(s) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/schedules/' + s.id + '/capacity', {
+          method: 'PUT',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({ capacity: this.num(s.editCapacity) })
+        })
+        this.notice = this.visitDay(s.date) + ' ' + this.periodName(s.period) + ' ' + s.doctorName + ' 号量已更新，患者端余量同步。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '保存失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
+    },
+    async adminPublish(s) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        await request('/admin/schedules/' + s.id + '/publish', { method: 'POST', headers: this.authHeaders() })
+        this.notice = '已发布 ' + this.visitDay(s.date) + ' ' + this.periodName(s.period) + ' ' + s.doctorName + ' 班次，患者端可见。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '发布失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminConfig()
     }
   }
 })
