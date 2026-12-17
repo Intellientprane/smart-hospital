@@ -4,13 +4,13 @@ const services = {
     ['智能导诊', '根据不适选择科室', 'search', 'triage'],
     ['预约挂号', '查看未来 7 天号源', 'calendar', 'booking'],
     ['我的预约', '查看记录、改约或取消', 'list', 'history'],
-    ['门诊缴费', '费用明细与支付', 'book'],
-    ['排队叫号', '签到与候诊进度', 'morning'],
+    ['门诊缴费', '费用明细与支付', 'book', 'payment'],
+    ['排队叫号', '签到与候诊进度', 'morning', 'queue'],
     ['报告查询', '检查结果与历史对比', 'grid']
   ],
   staff: [
     ['我的排班', '查看班次、发布、加号与停诊', 'calendar', 'staff-schedule'],
-    ['门诊叫号', '候诊队列与过号处理', 'list'],
+    ['门诊叫号', '候诊队列与过号处理', 'list', 'staff-queue'],
     ['报告审核', '审核与发布检查报告', 'book']
   ],
   admin: [
@@ -57,6 +57,10 @@ function visitState() {
     doctorForm: { id: null, departmentId: null, name: '', title: '', specialty: '' },
     templateForm: { id: null, name: '', period: 'AM', startTime: '08:00', endTime: '12:00', capacity: '', enabled: true },
     ruleForm: { horizonDays: '', defaultCapacity: '', maxAddPerShift: '' },
-    rescheduleRecord: null, rescheduleSlots: [], rescheduleBusy: false, rescheduleError: ''
+    rescheduleRecord: null, rescheduleSlots: [], rescheduleBusy: false, rescheduleError: '',
+    // 第 4 天：门诊缴费、签到候诊与医护叫号状态，切换身份或退出时一并清空。
+    bill: null, payBusy: false, payNotice: '', payError: '', paymentMode: 'idle',
+    queue: null, queueBusy: false, queueNotice: '', queueError: '', queueMode: 'idle',
+    staffQueue: null, staffQueueBusy: false, sourceBusy: false
   }
 }

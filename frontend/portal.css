@@ -182,3 +182,66 @@ form.manage-form input:disabled, form.capacity-form input:disabled { background:
   .form-actions { width: 100%; }
   .form-actions button { flex: 1; }
 }
+
+/* ----- 第 4 天：门诊缴费与排队叫号 ----- */
+.bill-panel, .pay-panel, .queue-panel { padding: 24px 28px; }
+.bill-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bill-head strong { font-size: 18px; }
+.bill-head p { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; }
+.bill-head .icon { width: 16px; height: 16px; color: var(--teal); }
+.fee-table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 15px; }
+.fee-table th, .fee-table td { padding: 12px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+.fee-table th:first-child, .fee-table td:first-child { text-align: left; }
+.fee-table thead th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.fee-table td small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.fee-table tfoot th { padding-top: 16px; font-size: 16px; color: var(--teal); border-bottom: none; }
+.fee-table b { color: var(--teal); }
+.pay-panel { margin-top: 14px; }
+.pay-panel h2 { margin-bottom: 8px; }
+.pay-panel code { font-size: 12px; color: var(--muted); word-break: break-all; }
+.pay-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.pay-actions button { min-height: 42px; padding: 8px 18px; }
+.checkin-box { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-top: 18px; }
+.checkin-box p { font-size: 14px; }
+.queue-numbers { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 20px 0 14px; }
+.queue-numbers > div { display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 18px 8px; background: #00988810; border-radius: 14px; text-align: center; }
+.queue-numbers small { color: var(--muted); font-size: 14px; }
+.queue-numbers b { font-size: 40px; line-height: 1; color: var(--teal); }
+.queue-numbers b i { font-size: 15px; font-style: normal; margin-left: 3px; }
+.queue-numbers span { font-size: 12.5px; color: var(--muted); }
+.queue-message { font-size: 14px; margin-bottom: 14px; }
+.queue-unavailable { padding: 22px; margin: 18px 0; border: 1px dashed var(--muted); border-radius: 12px; background: #f6f8f9; }
+.queue-unavailable h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; margin-bottom: 10px; }
+.queue-unavailable p { font-size: 14px; margin-bottom: 8px; }
+.queue-unavailable .icon { width: 22px; height: 22px; color: var(--muted); }
+.staff-queue-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  flex-wrap: wrap; margin-bottom: 14px; }
+.staff-queue-toolbar > div:first-child { display: flex; align-items: center; gap: 10px; }
+.staff-queue-toolbar small { font-size: 12.5px; }
+.ticket-no { flex: 0 0 54px; display: grid; place-items: center; width: 54px; height: 54px;
+  border-radius: 14px; background: #00988810; color: var(--teal); font-size: 24px; font-weight: 700; }
+.ticket-no.called { background: var(--jade); color: #fff; }
+[data-skin="sketch"] .bill-panel, [data-skin="sketch"] .pay-panel, [data-skin="sketch"] .queue-panel,
+[data-skin="sketch"] .queue-unavailable, [data-skin="sketch"] .ticket-no { border: var(--edge); border-radius: var(--corner); }
+[data-skin="sketch"] .queue-numbers > div { border: 1.5px solid var(--ink); }
+[data-skin="sketch"] .fee-table th, [data-skin="sketch"] .fee-table td { border-color: var(--ink); }
+[data-skin="simple"] .queue-numbers > div { background: transparent; border: 1px solid var(--line); }
+@media (max-width: 720px) {
+  .bill-panel, .pay-panel, .queue-panel { padding: 16px; }
+  .fee-table { font-size: 13px; }
+  .fee-table th, .fee-table td { padding: 10px 5px; }
+  .pay-actions button { flex: 1 1 45%; padding: 8px 10px; }
+  .queue-numbers { gap: 6px; }
+  .queue-numbers b { font-size: 30px; }
+  .queue-numbers > div { padding: 14px 4px; }
+  .staff-queue-toolbar { align-items: stretch; }
+  .staff-queue-toolbar .form-actions { width: 100%; }
+  .staff-queue-toolbar .form-actions button { flex: 1; }
+  .ticket-no { flex-basis: 42px; width: 42px; height: 42px; font-size: 19px; }
+}
+
+/* 医护叫号：按钮状态说明，避免灰色按钮被误认为无响应 */
+.action-hint { display: block; margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+[data-skin="sketch"] .action-hint { font-family: var(--pen); }

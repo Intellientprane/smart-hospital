@@ -24,7 +24,11 @@ async function request(path, options = {}) {
     const detail = await response.json().catch(() => ({}))
     throw new Error(detail.message || '门诊服务暂时不可用')
   }
-  if (response.status === 200) return response.json()
+  if (response.status === 200) {
+    // 后端可能返回 200 但无正文（如患者当天没有就诊单），空响应按 null 处理，避免 JSON 解析报错。
+    const text = await response.text()
+    return text ? JSON.parse(text) : null
+  }
 }
 
 const app = createApp({
@@ -171,6 +175,19 @@ const app = createApp({
         this.templates = []
         this.resetTemplateForm()
         this.loadAdminConfig()
+      } else if (page === 'payment') {
+        this.bill = null
+        this.paymentMode = 'idle'
+        this.payNotice = this.payError = ''
+        this.loadBill()
+      } else if (page === 'queue') {
+        this.queue = null
+        this.queueMode = 'idle'
+        this.queueNotice = this.queueError = ''
+        this.loadQueue()
+      } else if (page === 'staff-queue') {
+        this.staffQueue = null
+        this.loadStaffQueue()
       }
       window.scrollTo(0, 0)
     },
@@ -783,6 +800,208 @@ const app = createApp({
         this.saving = false
       }
       if (ok) await this.loadAdminConfig()
+    },
+    // ----- 患者：门诊缴费 -----
+    money(cents) {
+      if (cents === null || cents === undefined) return '—'
+      return '¥' + (cents / 100).toFixed(2)
+    },
+    payStatus(status) {
+      return { PENDING: '待支付', PAYING: '支付中', PAID: '已支付', FAILED: '支付失败', TIMEOUT: '超时未付' }[status] || status || '待缴费'
+    },
+    async loadBill() {
+      const version = ++this.version
+      this.payBusy = true
+      this.payError = ''
+      try {
+        const bill = await request('/payments/bill', { headers: this.authHeaders() })
+        if (version === this.version) this.bill = bill
+      } catch (error) {
+        if (version === this.version) {
+          this.bill = null
+          this.payError = this.errorText(error, '读取费用明细失败，请检查本机服务。')
+        }
+      } finally {
+        if (version === this.version) this.payBusy = false
+      }
+    },
+    async createBill() {
+      if (this.payBusy || !this.bill) return
+      this.payBusy = true
+      this.payNotice = this.payError = ''
+      try {
+        const bill = await request('/payments/orders', {
+          method: 'POST', headers: this.jsonHeaders(),
+          body: JSON.stringify({ visitOrderId: this.bill.visitOrderId })
+        })
+        this.bill = bill
+        this.paymentMode = 'pay'
+        this.payNotice = '已创建模拟缴费单，支付结果以平台回调为准。'
+      } catch (error) {
+        this.payError = this.errorText(error, '创建缴费单失败，请重试。')
+      } finally {
+        this.payBusy = false
+      }
+    },
+    async simulatePay(outcome) {
+      if (this.payBusy || !this.bill?.orderId) return
+      this.payBusy = true
+      this.payNotice = this.payError = ''
+      try {
+        const result = await request('/payments/orders/' + this.bill.orderId + '/pay', {
+          method: 'POST', headers: this.jsonHeaders(),
+          body: JSON.stringify({ outcome })
+        })
+        this.paymentMode = outcome === 'TIMEOUT' ? 'timeout' : 'done'
+        this.payNotice = result.message + (result.enqueued ? ' 检查项目已入队 ' + result.enqueued + ' 项。' : '')
+        if (result.duplicate) this.payNotice = result.message
+      } catch (error) {
+        this.payError = this.errorText(error, '支付处理失败，请刷新后确认订单状态。')
+      } finally {
+        this.payBusy = false
+        await this.loadBill()
+      }
+    },
+    async sendCallback(result) {
+      if (this.payBusy || !this.bill?.orderId || !this.bill?.idemKey) return
+      this.payBusy = true
+      this.payNotice = this.payError = ''
+      const idemKey = this.bill.idemKey + ':' + result
+      try {
+        const feedback = await request('/payments/callbacks', {
+          method: 'POST', headers: this.jsonHeaders(),
+          body: JSON.stringify({ orderId: this.bill.orderId, idemKey, result })
+        })
+        this.payNotice = feedback.message + (feedback.enqueued ? ' 检查项目已入队 ' + feedback.enqueued + ' 项。' : '')
+        this.paymentMode = result === 'SUCCESS' ? 'done' : result === 'TIMEOUT' ? 'timeout' : 'pay'
+      } catch (error) {
+        this.payError = this.errorText(error, '回调模拟失败，请重试。')
+      } finally {
+        this.payBusy = false
+        await this.loadBill()
+      }
+    },
+    async reconcilePay() {
+      if (this.payBusy) return
+      this.payBusy = true
+      this.payNotice = this.payError = ''
+      try {
+        const result = await request('/payments/reconcile', { method: 'POST', headers: this.authHeaders() })
+        this.payNotice = result.timedOut
+          ? '定时任务已核对：' + result.timedOut + ' 笔超时订单确认为未支付，无成功记录。'
+          : '定时任务已核对：当前无超时订单。'
+      } catch (error) {
+        this.payError = this.errorText(error, '核对失败，请重试。')
+      } finally {
+        this.payBusy = false
+        await this.loadBill()
+      }
+    },
+    // ----- 患者：签到与候诊 -----
+    queueStatus(status) {
+      return { WAITING: '候诊中', CALLED: '已叫号', SKIPPED: '已过号', DONE: '已完成', CANCELLED: '已取消' }[status] || status
+    },
+    async loadQueue() {
+      const version = ++this.version
+      this.queueBusy = true
+      this.queueError = ''
+      try {
+        const queue = await request('/queue/mine', { headers: this.authHeaders() })
+        if (version === this.version) this.queue = queue
+      } catch (error) {
+        if (version === this.version) {
+          this.queue = null
+          this.queueError = this.errorText(error, '读取候诊信息失败，请检查本机服务。')
+        }
+      } finally {
+        if (version === this.version) this.queueBusy = false
+      }
+    },
+    async checkIn() {
+      if (this.queueBusy) return
+      const visitOrderId = this.queue?.visitOrderId
+      if (!visitOrderId) {
+        this.queueError = '没有可签到的当日就诊单。'
+        return
+      }
+      this.queueBusy = true
+      this.queueNotice = this.queueError = ''
+      try {
+        await request('/queue/checkin', {
+          method: 'POST', headers: this.jsonHeaders(), body: JSON.stringify({ visitOrderId })
+        })
+        this.queueNotice = '签到成功，已进入候诊队列。'
+        this.queueMode = 'waiting'
+      } catch (error) {
+        this.queueError = this.errorText(error, '签到失败，请重试。')
+      } finally {
+        this.queueBusy = false
+        await this.loadQueue()
+      }
+    },
+    todayText() {
+      const date = new Date()
+      return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0')
+    },
+    lastUpdateText(value) {
+      if (!value) return '—'
+      return String(value).replace('T', ' ').slice(0, 19)
+    },
+    // ----- 医护：门诊叫号 -----
+    async loadStaffQueue() {
+      const version = ++this.version
+      this.staffQueueBusy = true
+      this.error = ''
+      try {
+        const data = await request('/staff/queue', { headers: this.authHeaders() })
+        if (version === this.version) this.staffQueue = data
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取候诊队列失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.staffQueueBusy = false
+      }
+    },
+    async staffQueueAction(action, ticketId, body) {
+      if (this.saving || this.sourceBusy) return
+      this.saving = true
+      this.notice = this.error = ''
+      const path = '/staff/queue' + (ticketId ? '/' + ticketId + '/' + action : '/' + action)
+      try {
+        const data = await request(path, {
+          method: 'POST', headers: body ? this.jsonHeaders() : this.authHeaders(),
+          body: body ? JSON.stringify(body) : undefined
+        })
+        this.staffQueue = data
+        this.notice = {
+          call: '已叫下一号，患者端候诊进度同步更新。',
+          'no-show': '已登记未到；连续三次未到将自动标记过号。',
+          requeue: '已重新排队，号序更新到队尾。',
+          done: '已标记就诊完成。',
+          source: body && body.available === false ? '已模拟叫号数据源中断，患者端将显示“排队信息暂不可用”。' : '叫号数据源已恢复。'
+        }[action] || '操作成功。'
+      } catch (error) {
+        this.error = this.errorText(error, '操作失败，请刷新队列后重试。')
+      } finally {
+        this.saving = false
+      }
+    },
+    async toggleSource() {
+      if (this.sourceBusy || !this.staffQueue) return
+      this.sourceBusy = true
+      const available = !this.staffQueue.sourceAvailable
+      try {
+        const data = await request('/staff/queue/source', {
+          method: 'POST', headers: this.jsonHeaders(), body: JSON.stringify({ available })
+        })
+        this.staffQueue = data
+        this.notice = available ? '叫号数据源已恢复，患者端可继续查看候诊进度。'
+          : '已模拟叫号数据源中断，患者端只保留就诊信息与上次更新时间。'
+        this.error = ''
+      } catch (error) {
+        this.error = this.errorText(error, '切换数据源失败，请重试。')
+      } finally {
+        this.sourceBusy = false
+      }
     }
   }
 })

@@ -442,6 +442,139 @@
           </template>
         </template>
       </template>
+      <template v-else-if="page === 'payment'">
+        <div class="hero welcome">
+          <h1>门诊缴费</h1>
+          <p>费用明细来自当日就诊单；医保与个人自费分列，支付结果以平台回调为准。</p>
+        </div>
+        <div v-if="payNotice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ payNotice }}</div>
+        <div v-if="payError" class="error" role="alert">{{ payError }} <button @click="loadBill">重新加载</button></div>
+        <p v-if="payBusy && !bill" class="panel empty" role="status">正在读取费用明细…</p>
+        <section v-else-if="!bill && !payError" class="panel empty">
+          <ui-icon name="book"></ui-icon><h2>今天没有待缴费用</h2><p>当日就诊后系统会生成模拟费用，请稍后再来查看。</p>
+          <button class="primary" @click="navigate('booking')">去预约挂号</button>
+        </section>
+        <template v-else-if="bill">
+          <section class="panel bill-panel">
+            <div class="bill-head">
+              <div><strong>{{ bill.department }} · {{ bill.doctor }}</strong>
+                <p><ui-icon name="calendar"></ui-icon>{{ visitDay(bill.date) }} {{ periodName(bill.period) }} · 就诊单 #{{ bill.visitOrderId }}</p></div>
+              <span class="tag" :class="bill.orderStatus === 'PAID' ? 'open' : bill.orderStatus ? 'draft' : ''">{{ payStatus(bill.orderStatus) }}</span>
+            </div>
+            <table class="fee-table">
+              <thead><tr><th>费用项目</th><th>金额</th><th>医保支付</th><th>个人自费</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr v-for="item in bill.items" :key="item.id">
+                  <td>{{ item.name }}<small v-if="item.examCode"> · 关联检查 {{ item.examCode }}</small></td>
+                  <td>{{ money(item.amount) }}</td><td>{{ money(item.insurance) }}</td>
+                  <td><b>{{ money(item.self) }}</b></td>
+                  <td><span class="tag" :class="item.status === 'PAID' ? 'open' : 'draft'">{{ item.status === 'PAID' ? '已缴' : '待缴' }}</span></td>
+                </tr>
+              </tbody>
+              <tfoot><tr><th>合计</th><th>{{ money(bill.total) }}</th><th>{{ money(bill.insurance) }}</th><th>{{ money(bill.self) }}</th><th></th></tr></tfoot>
+            </table>
+            <p v-if="bill.queuedExams.length" class="notice">已入队检查项目：{{ bill.queuedExams.join('、') }}（供后续报告关联）</p>
+          </section>
+          <section class="panel pay-panel" v-if="!bill.orderId">
+            <h2>确认缴费</h2>
+            <p class="manage-hint">合计 {{ money(bill.total) }}，其中医保 {{ money(bill.insurance) }}、个人自费 {{ money(bill.self) }}。点击后创建模拟缴费单。</p>
+            <button class="primary" :disabled="payBusy" @click="createBill">{{ payBusy ? '处理中…' : '创建缴费单' }}</button>
+          </section>
+          <section class="panel pay-panel" v-else>
+            <h2>模拟支付与结果通知</h2>
+            <p class="manage-hint">缴费单 #{{ bill.orderId }} · 系统已生成防重复支付凭证。前端返回不作为到账依据，以服务端回调为准。</p>
+            <div class="pay-actions">
+              <button class="primary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('SUCCESS')">模拟支付成功</button>
+              <button class="secondary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('FAIL')">模拟支付失败</button>
+              <button class="secondary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('TIMEOUT')">模拟支付超时</button>
+              <button class="secondary" :disabled="payBusy" @click="sendCallback('SUCCESS')">重复发送成功通知</button>
+              <button class="secondary" :disabled="payBusy" @click="reconcilePay">运行超时核对</button>
+            </div>
+            <p v-if="paymentMode === 'timeout'" class="dialog-hint">超时订单保留待支付状态；点击“运行超时核对”确认结果，不会产生成功记录。</p>
+          </section>
+        </template>
+      </template>
+      <template v-else-if="page === 'queue'">
+        <div class="hero welcome">
+          <h1>排队叫号</h1>
+          <p>签到后查看当前号、本人号与预计等待；叫号信息只读，过号由医护处理。</p>
+        </div>
+        <div v-if="queueNotice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ queueNotice }}</div>
+        <div v-if="queueError" class="error" role="alert">{{ queueError }} <button @click="loadQueue">重新加载</button></div>
+        <p v-if="queueBusy && !queue" class="panel empty" role="status">正在读取候诊信息…</p>
+        <section v-else-if="!queue && !queueError" class="panel empty">
+          <ui-icon name="morning"></ui-icon><h2>暂无候诊信息</h2><p>{{ '今天没有可签到的就诊单，请先预约或到院后签到。' }}</p>
+          <button class="primary" @click="navigate('booking')">去预约挂号</button>
+        </section>
+        <template v-else-if="queue">
+          <section class="panel queue-panel">
+            <div class="bill-head">
+              <div><strong>{{ queue.department || '门诊' }} · {{ queue.doctor || '医生' }}</strong>
+                <p v-if="queue.date"><ui-icon name="calendar"></ui-icon>{{ visitDay(queue.date) }} {{ periodName(queue.period) }}</p>
+                <p v-else><ui-icon name="calendar"></ui-icon>当日就诊</p></div>
+              <span v-if="queue.checkedIn" class="tag" :class="queue.ticket?.status === 'SKIPPED' ? 'suspended' : 'open'">{{ queueStatus(queue.ticket?.status) }}</span>
+              <span v-else class="tag draft">未签到</span>
+            </div>
+            <div v-if="!queue.checkedIn" class="checkin-box">
+              <p>{{ queue.message }}</p>
+              <button class="primary" :disabled="queueBusy" @click="checkIn">{{ queueBusy ? '签到中…' : '当日签到' }}</button>
+            </div>
+            <template v-else>
+              <div v-if="!queue.available" class="queue-unavailable" role="status">
+                <h2><ui-icon name="morning"></ui-icon>排队信息暂不可用</h2>
+                <p>叫号数据源暂时中断，为避免显示错误进度，当前号与预计等待暂不显示。</p>
+                <p>上次更新：{{ lastUpdateText(queue.lastUpdate) }} · 就诊信息已保留。</p>
+                <button class="secondary" @click="loadQueue">重试</button>
+              </div>
+              <div v-else class="queue-numbers">
+                <div><small>当前号</small><b>{{ queue.currentNo }}</b><span>医生正在接诊</span></div>
+                <div><small>本人号</small><b>{{ queue.myNo }}</b><span>{{ queueStatus(queue.ticket?.status) }}</span></div>
+                <div><small>预计等待</small><b>{{ queue.estimatedMinutes }}<i>分钟</i></b><span>前面还有 {{ queue.ahead }} 人</span></div>
+              </div>
+              <p class="queue-message">{{ queue.message }}</p>
+              <button class="secondary" @click="loadQueue">刷新候诊进度</button>
+            </template>
+          </section>
+        </template>
+      </template>
+      <template v-else-if="page === 'staff-queue'">
+        <div class="hero welcome">
+          <h1>门诊叫号</h1>
+          <p>逐号推进候诊队列；连续三次未到自动标记过号，是否重新排队由医护决定。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadStaffQueue">重新加载</button></div>
+        <div class="staff-queue-toolbar">
+          <div><span class="tag" :class="staffQueue?.sourceAvailable ? 'open' : 'suspended'">{{ staffQueue?.sourceAvailable === false ? '数据源中断' : '数据源正常' }}</span>
+            <small v-if="staffQueue">上次更新 {{ lastUpdateText(staffQueue.lastUpdate) }}</small></div>
+          <div class="form-actions">
+            <button class="secondary" :disabled="sourceBusy || saving" @click="toggleSource">{{ staffQueue?.sourceAvailable === false ? '恢复数据源' : '模拟数据源中断' }}</button>
+            <button class="primary" :disabled="saving || sourceBusy || staffQueue?.sourceAvailable === false" @click="staffQueueAction('call')">叫下一号</button>
+            <button class="secondary" :disabled="staffQueueBusy" @click="loadStaffQueue">刷新</button>
+          </div>
+        </div>
+        <p v-if="staffQueueBusy && !staffQueue" class="panel empty" role="status">正在读取候诊队列…</p>
+        <section v-else-if="staffQueue && !staffQueue.tickets.length" class="panel empty">
+          <ui-icon name="list"></ui-icon><h2>暂无候诊患者</h2><p>患者完成当日签到后会出现在这里。</p>
+        </section>
+        <section v-else-if="staffQueue" class="manage-list" aria-label="候诊队列">
+          <article v-for="t in staffQueue.tickets" :key="t.id" class="panel manage-row">
+            <div class="ticket-no" :class="{ called: t.status === 'CALLED' }">{{ t.ticketNo }}</div>
+            <div class="manage-main">
+              <strong>{{ t.doctor }} <small>{{ t.department }} · {{ visitDay(t.date) }} {{ periodName(t.period) }}</small></strong>
+              <p>状态 {{ queueStatus(t.status) }} · 未到 {{ t.noShowCount }} 次<span v-if="t.status === 'SKIPPED'" class="warn-text"> · 已过号，待处理</span></p>
+              <small v-if="t.status === 'WAITING'" class="action-hint">候诊中：先点上方“叫下一号”，叫到后才可完成就诊或登记未到。</small>
+              <small v-else-if="t.status === 'CALLED'" class="action-hint">已叫号：可完成就诊或登记未到（连续三次未到自动过号）。</small>
+              <small v-else-if="t.status === 'SKIPPED'" class="action-hint">已过号：由医护决定是否重新排队。</small>
+            </div>
+            <div class="row-actions">
+              <button class="secondary" :disabled="saving || t.status !== 'CALLED'" @click="staffQueueAction('done', t.id)">完成就诊</button>
+              <button class="secondary" :disabled="saving || t.status !== 'CALLED'" @click="staffQueueAction('no-show', t.id)">登记未到</button>
+              <button class="secondary" :disabled="saving || t.status !== 'SKIPPED'" @click="staffQueueAction('requeue', t.id)">重新排队</button>
+            </div>
+          </article>
+        </section>
+      </template>
     </div>
   </main>
   <dialog ref="manual" class="instructions" aria-labelledby="manual-title">
