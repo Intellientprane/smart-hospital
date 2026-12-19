@@ -224,7 +224,7 @@ const app = createApp({
         this.feedback = '如有紧急情况，请立即拨打 120 或前往急诊。'
       } else {
         this.suggestions = recommend(this.symptom, this.departments)
-        if (!this.suggestions.length) this.feedback = '暂未匹配到科室，请补充不适部位和具体症状，或咨询人工导诊。'
+        if (!this.suggestions.length) this.feedback = '暂未匹配到一期已开放的科室（心血管内科、呼吸内科、消化内科、骨科、眼科、儿科），请补充不适部位和具体症状，或咨询人工导诊。'
       }
     },
     closeThemes() {
