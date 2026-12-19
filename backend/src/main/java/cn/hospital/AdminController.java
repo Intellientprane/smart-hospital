@@ -87,6 +87,11 @@ public class AdminController {
         directory.deleteDoctor(admin(request), id);
     }
 
+    @PostMapping("/doctors/{id}/clear-schedules")
+    Map<String, Integer> clearDoctorSchedules(@PathVariable int id, HttpServletRequest request) {
+        return Map.of("deleted", directory.clearDoctorSchedules(admin(request), id));
+    }
+
     // ----- 上下午模板 -----
 
     @GetMapping("/templates")

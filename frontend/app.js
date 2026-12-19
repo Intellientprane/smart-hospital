@@ -642,6 +642,25 @@ const app = createApp({
       }
       if (ok) await this.loadAdminDoctors()
     },
+    async clearDoctorSchedules(d) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        const result = await request('/admin/doctors/' + d.id + '/clear-schedules', {
+          method: 'POST', headers: this.authHeaders()
+        })
+        this.notice = '已取消医生「' + d.name + '」的 ' + result.deleted + ' 条排班，现在可以删除该医生。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '取消排班失败，请重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) await this.loadAdminDoctors()
+    },
     async removeDoctor(d) {
       if (this.saving) return
       this.saving = true

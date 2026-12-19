@@ -14,7 +14,7 @@ import static org.springframework.http.HttpStatus.*;
 public class DirectoryService {
     public record DepartmentView(int id, String name, String location, int doctorCount) {}
     public record DoctorView(int id, int departmentId, String departmentName, String name, String title,
-                             String specialty) {}
+                             String specialty, int scheduleCount, int appointmentCount) {}
     public record DepartmentInput(String name, String location) {}
     public record DoctorInput(Integer departmentId, String name, String title, String specialty) {}
 
@@ -37,11 +37,13 @@ public class DirectoryService {
 
     public List<DoctorView> doctors() {
         return db.sql("""
-                SELECT d.id, d.department_id, p.name AS department_name, d.name, d.title, d.specialty
+                SELECT d.id, d.department_id, p.name AS department_name, d.name, d.title, d.specialty,
+                       (SELECT COUNT(*) FROM schedule s WHERE s.doctor_id = d.id) AS schedule_count,
+                       (SELECT COUNT(*) FROM appointment a WHERE a.doctor_id = d.id) AS appointment_count
                 FROM doctor d JOIN department p ON p.id = d.department_id ORDER BY d.department_id, d.id
                 """).query((rs, row) -> new DoctorView(rs.getInt("id"), rs.getInt("department_id"),
                 rs.getString("department_name"), rs.getString("name"), rs.getString("title"),
-                rs.getString("specialty"))).list();
+                rs.getString("specialty"), rs.getInt("schedule_count"), rs.getInt("appointment_count"))).list();
     }
 
     @Transactional
@@ -116,15 +118,37 @@ public class DirectoryService {
         return updated;
     }
 
+    /** 清除某医生当日及未来的待发布班次（DRAFT/OPEN 且无预约占用），使其可被删除。 */
+    @Transactional
+    public int clearDoctorSchedules(int adminId, int id) {
+        DoctorView current = doctor(id);
+        int booked = db.sql("""
+                SELECT COUNT(*) FROM appointment WHERE doctor_id = ? AND cancelled_at IS NULL
+                """).param(id).query(Integer.class).single();
+        if (booked > 0) {
+            throw new ResponseStatusException(CONFLICT,
+                    "该医生有 " + booked + " 笔有效预约，请先处理预约再清除排班");
+        }
+        int deleted = db.sql("DELETE FROM schedule WHERE doctor_id = ?").param(id).update();
+        log.record("admin", adminId, "doctor", id, "CLEAR_SCHEDULES", "DELETED",
+                "排班 " + deleted + " 条", "已清除（" + current.name() + "）");
+        return deleted;
+    }
+
     @Transactional
     public void deleteDoctor(int adminId, int id) {
         DoctorView current = doctor(id);
-        int used = db.sql("""
-                SELECT (SELECT COUNT(*) FROM appointment WHERE doctor_id = ?)
-                     + (SELECT COUNT(*) FROM schedule WHERE doctor_id = ?)
-                """).params(id, id).query(Integer.class).single();
-        if (used > 0) {
-            throw new ResponseStatusException(CONFLICT, "该医生已有预约或排班记录，不能删除");
+        int appointments = db.sql("SELECT COUNT(*) FROM appointment WHERE doctor_id = ?")
+                .param(id).query(Integer.class).single();
+        if (appointments > 0) {
+            throw new ResponseStatusException(CONFLICT, "该医生已有预约记录，不能删除");
+        }
+        // 排班可在医生管理页用「取消排班」清除；若仍有排班，给出明确指引。
+        int schedules = db.sql("SELECT COUNT(*) FROM schedule WHERE doctor_id = ?")
+                .param(id).query(Integer.class).single();
+        if (schedules > 0) {
+            throw new ResponseStatusException(CONFLICT,
+                    "该医生还有 " + schedules + " 条排班，请先在医生管理页点「取消排班」清除后再删除");
         }
         db.sql("DELETE FROM doctor WHERE id = ?").param(id).update();
         log.record("admin", adminId, "doctor", id, "DELETE", "DELETED", describe(current), "已删除");

@@ -311,7 +311,7 @@
       <template v-else-if="page === 'admin-doctors'">
         <div class="hero welcome">
           <h1>医生管理</h1>
-          <p>维护医生姓名、职称、擅长方向与所属科室；已有预约或排班记录的医生不能删除。</p>
+          <p>维护医生姓名、职称、擅长方向与所属科室；有排班可先「取消排班」再删除，有预约的医生需先处理预约。</p>
         </div>
         <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
         <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadAdminDoctors">重新加载</button></div>
@@ -340,9 +340,11 @@
             <div class="manage-main">
               <strong>{{ d.name }} <small>{{ d.title }}</small> <small>编号 {{ d.id }}</small></strong>
               <p>{{ d.departmentName }} · {{ d.specialty }}</p>
+              <small v-if="d.scheduleCount || d.appointmentCount" class="action-hint">排班 {{ d.scheduleCount }} 条 · 预约 {{ d.appointmentCount }} 笔</small>
             </div>
             <div class="row-actions">
               <button class="secondary" :disabled="saving" @click="editDoctor(d)">编辑</button>
+              <button v-if="d.scheduleCount" class="secondary" :disabled="saving" @click="clearDoctorSchedules(d)">取消排班</button>
               <button class="secondary" :disabled="saving" @click="removeDoctor(d)">删除</button>
             </div>
           </article>
