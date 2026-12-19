@@ -245,3 +245,51 @@ form.manage-form input:disabled, form.capacity-form input:disabled { background:
 /* 医护叫号：按钮状态说明，避免灰色按钮被误认为无响应 */
 .action-hint { display: block; margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 [data-skin="sketch"] .action-hint { font-family: var(--pen); }
+
+/* 第 5 天：检查报告查询、历史对比与医护审核 */
+.compare-panel { margin-bottom: 16px; }
+.compare-panel h2 { margin-bottom: 8px; }
+.compare-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 14px; }
+.compare-picker label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); flex: 1 1 220px; }
+.compare-picker select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+.compare-picker button { min-height: 40px; padding: 8px 18px; }
+.compare-table b { color: var(--teal); }
+.abnormal-text, .fee-table .abnormal-text { color: #c0392b !important; }
+.report-detail { margin-top: 16px; }
+.report-text { margin-top: 12px; font-size: 14px; line-height: 1.7; }
+.report-row .fee-table { margin-top: 12px; }
+.report-section-title { margin: 18px 0 10px; font-size: 17px; }
+.review-log { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.review-log small { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.review-form { margin-top: 14px; }
+.review-form input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+.review-form .form-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.report-row .form-actions { margin-top: 14px; }
+[data-skin="sketch"] .compare-panel, [data-skin="sketch"] .report-detail, [data-skin="sketch"] .report-row { border: var(--edge); border-radius: var(--corner); }
+[data-skin="sketch"] .compare-picker select, [data-skin="sketch"] .review-form input { border: 1.5px solid var(--ink); border-radius: var(--corner); }
+[data-skin="simple"] .compare-picker select, [data-skin="simple"] .review-form input { border-radius: 6px; }
+@media (max-width: 720px) {
+  .compare-picker button { flex: 1 1 100%; }
+  .review-form .form-actions button { flex: 1; }
+}
+/* 第 6 天：仅限演示的业务日期提示与管理页 */
+.bar .brand { white-space: nowrap; flex-shrink: 0; }
+.bar nav button { white-space: nowrap; }
+.bar .portal-link, .bar .theme-toggle { flex-shrink: 0; }
+.demo-pill { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--line);
+  border-radius: 999px; background: #00988812; color: var(--teal); font-size: 13px; font-weight: 600;
+  white-space: nowrap; flex-shrink: 0; }
+.demo-date-now { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px;
+  font-size: 24px; font-weight: 700; color: var(--teal); }
+.demo-date-now .tag { font-size: 13px; }
+[data-skin="sketch"] .demo-pill { border: 1.5px solid var(--ink); border-radius: 10px; }
+[data-skin="sketch"] .demo-date-now .tag { border: 1.5px solid var(--ink); }
+[data-skin="simple"] .demo-pill { border-radius: 6px; }
+@media (max-width: 720px) {
+  .demo-pill { order: 5; font-size: 12px; padding: 3px 8px; }
+}
+@media (max-width: 1100px) {
+  .demo-pill { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+}

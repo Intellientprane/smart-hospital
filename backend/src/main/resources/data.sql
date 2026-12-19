@@ -41,3 +41,8 @@ WHERE NOT EXISTS (SELECT 1 FROM schedule_template);
 INSERT INTO schedule_rule(id, horizon_days, default_capacity, max_add_per_shift)
 SELECT 1, 7, 12, 10
 WHERE NOT EXISTS (SELECT 1 FROM schedule_rule);
+
+-- 第 6 天：演示业务日期偏移，默认 0（与真实日期一致），已有库升级时自动补齐。
+INSERT INTO demo_clock(id, offset_days)
+SELECT 1, 0
+WHERE NOT EXISTS (SELECT 1 FROM demo_clock);

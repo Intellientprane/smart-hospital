@@ -20,7 +20,8 @@ public class HospitalApplication {
     }
 
     @Bean
-    Clock clock() {
-        return Clock.system(ZoneId.of("Asia/Shanghai"));
+    DemoClock clock() {
+        // 第 6 天：仅限演示的业务日期时钟，默认偏移 0 与真实时间一致。
+        return new DemoClock(ZoneId.of("Asia/Shanghai"));
     }
 }

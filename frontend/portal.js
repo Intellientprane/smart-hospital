@@ -6,17 +6,18 @@ const services = {
     ['我的预约', '查看记录、改约或取消', 'list', 'history'],
     ['门诊缴费', '费用明细与支付', 'book', 'payment'],
     ['排队叫号', '签到与候诊进度', 'morning', 'queue'],
-    ['报告查询', '检查结果与历史对比', 'grid']
+    ['报告查询', '检查结果与历史对比', 'grid', 'report']
   ],
   staff: [
     ['我的排班', '查看班次、发布、加号与停诊', 'calendar', 'staff-schedule'],
     ['门诊叫号', '候诊队列与过号处理', 'list', 'staff-queue'],
-    ['报告审核', '审核与发布检查报告', 'book']
+    ['报告审核', '审核与发布检查报告', 'book', 'staff-report']
   ],
   admin: [
     ['科室管理', '科室资料与门诊位置', 'grid', 'admin-departments'],
     ['医生管理', '医生资料与所属科室', 'list', 'admin-doctors'],
-    ['号源配置', '时段模板、放号规则与班次', 'calendar', 'admin-config']
+    ['号源配置', '时段模板、放号规则与班次', 'calendar', 'admin-config'],
+    ['演示日期', '仅演示：推进业务日期', 'morning', 'demo-date']
   ]
 }
 
@@ -61,6 +62,14 @@ function visitState() {
     // 第 4 天：门诊缴费、签到候诊与医护叫号状态，切换身份或退出时一并清空。
     bill: null, payBusy: false, payNotice: '', payError: '', paymentMode: 'idle',
     queue: null, queueBusy: false, queueNotice: '', queueError: '', queueMode: 'idle',
-    staffQueue: null, staffQueueBusy: false, sourceBusy: false
+    staffQueue: null, staffQueueBusy: false, sourceBusy: false,
+    // 第 5 天：检查报告查询、历史对比与医护审核状态，切换身份或退出时一并清空。
+    reports: [], reportsBusy: false, reportsError: '', reportDetail: null, reportDetailBusy: false,
+    reportDetailError: '', compareLeft: '', compareRight: '', comparison: null, compareBusy: false, compareError: '',
+    staffReports: null, staffReportsBusy: false, reviewReasons: {}, reviewBusy: false,
+    reviewNotice: '', reviewError: '',
+    // 第 6 天：仅限演示的业务日期状态（由 /api/session 与 /api/admin/demo-date 返回）。
+    businessDate: '', realDate: '', demoDateAdvanced: false,
+    demoDate: null, demoBusy: false, demoDays: 1
   }
 }

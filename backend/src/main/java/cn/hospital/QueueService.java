@@ -19,8 +19,8 @@ import static org.springframework.http.HttpStatus.*;
 @Service
 public class QueueService {
     public record Ticket(long id, long visitOrderId, int doctorId, String department, String doctor,
-                         LocalDate date, Period period, int ticketNo, String status, int noShowCount,
-                         LocalDateTime checkedInAt, LocalDateTime calledAt) {}
+                         String patientName, LocalDate date, Period period, int ticketNo, String status,
+                         int noShowCount, LocalDateTime checkedInAt, LocalDateTime calledAt) {}
     public record PatientQueue(boolean checkedIn, Long visitOrderId, String department, String doctor,
                                LocalDate date, Period period, Ticket ticket, boolean available,
                                Integer currentNo, Integer myNo, Integer ahead, Integer estimatedMinutes,
@@ -147,7 +147,7 @@ public class QueueService {
                 SELECT COUNT(*) FROM queue_ticket WHERE doctor_id = ? AND visit_date = ? AND period = 'PM'
                 """).params(staffId, LocalDate.now(clock)).query(Integer.class).single() > 0 ? pm : am;
         var tickets = db.sql("""
-                SELECT qt.id, qt.visit_order_id, qt.doctor_id, p.name AS department, d.name AS doctor,
+                SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
                        qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
                        qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
@@ -270,7 +270,7 @@ public class QueueService {
 
     private Ticket ownedTicket(int staffId, long ticketId) {
         var t = db.sql("""
-                SELECT qt.id, qt.visit_order_id, qt.doctor_id, p.name AS department, d.name AS doctor,
+                SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
                        qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
                        qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
@@ -284,7 +284,7 @@ public class QueueService {
 
     private Ticket ticket(long ticketId) {
         return db.sql("""
-                SELECT qt.id, qt.visit_order_id, qt.doctor_id, p.name AS department, d.name AS doctor,
+                SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
                        qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
                        qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
@@ -296,9 +296,18 @@ public class QueueService {
 
     private Ticket readTicket(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Ticket(rs.getLong("id"), rs.getLong("visit_order_id"), rs.getInt("doctor_id"),
-                rs.getString("department"), rs.getString("doctor"),
+                rs.getString("department"), rs.getString("doctor"), patientName(rs.getInt("patient_id")),
                 rs.getObject("visit_date", LocalDate.class), Period.valueOf(rs.getString("period")),
                 rs.getInt("ticket_no"), rs.getString("status"), rs.getInt("no_show_count"),
                 rs.getObject("checked_in_at", LocalDateTime.class), rs.getObject("called_at", LocalDateTime.class));
+    }
+
+    /** 与报告模块一致的模拟患者姓名，便于医护叫号界面核对就诊人。 */
+    private static String patientName(int patientId) {
+        return switch (patientId) {
+            case 1 -> "李明";
+            case 2 -> "王悦";
+            default -> "患者" + patientId;
+        };
     }
 }

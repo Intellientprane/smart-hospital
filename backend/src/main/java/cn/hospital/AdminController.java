@@ -16,13 +16,16 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/admin")
 public class AdminController {
     public record CapacityInput(Integer capacity) {}
+    public record AdvanceInput(Integer days) {}
 
     private final DirectoryService directory;
     private final ScheduleService schedules;
+    private final DemoDateService demoDates;
 
-    public AdminController(DirectoryService directory, ScheduleService schedules) {
+    public AdminController(DirectoryService directory, ScheduleService schedules, DemoDateService demoDates) {
         this.directory = directory;
         this.schedules = schedules;
+        this.demoDates = demoDates;
     }
 
     private int admin(HttpServletRequest request) {
@@ -146,6 +149,25 @@ public class AdminController {
     @PostMapping("/schedules/{id}/publish")
     ScheduleService.Shift publish(@PathVariable long id, HttpServletRequest request) {
         return schedules.publishByAdmin(admin(request), id);
+    }
+
+    // ----- 第 6 天：仅限演示的业务日期推进 -----
+
+    @GetMapping("/demo-date")
+    DemoDateService.DemoDate demoDate(HttpServletRequest request) {
+        admin(request);
+        return demoDates.status();
+    }
+
+    @PostMapping("/demo-date/advance")
+    DemoDateService.DemoDate advanceDemoDate(@RequestBody(required = false) AdvanceInput input,
+                                             HttpServletRequest request) {
+        return demoDates.advance(admin(request), input == null ? null : input.days());
+    }
+
+    @PostMapping("/demo-date/reset")
+    DemoDateService.DemoDate resetDemoDate(HttpServletRequest request) {
+        return demoDates.reset(admin(request));
     }
 
     @ExceptionHandler(ResponseStatusException.class)

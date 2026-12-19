@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,14 +16,22 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/session")
 public class SessionController {
     public record Account(String key, String role, int id, String name, String department) {}
-    record State(List<Account> accounts, Account current) {}
+    record State(List<Account> accounts, Account current, String businessDate, boolean demoDateAdvanced,
+                 String realDate) {}
     record Login(String key) {}
 
     private static final String ATTRIBUTE = "demoAccount";
     private final JdbcClient db;
+    private final DemoClock clock;
 
-    SessionController(JdbcClient db) {
+    SessionController(JdbcClient db, DemoClock clock) {
         this.db = db;
+        this.clock = clock;
+    }
+
+    private State stateOf(Account current) {
+        return new State(accounts(), current, LocalDate.now(clock).toString(), clock.offsetDays() != 0,
+                clock.realToday().toString());
     }
 
     private List<Account> accounts() {
@@ -40,7 +49,7 @@ public class SessionController {
 
     @GetMapping
     State state(HttpSession session) {
-        return new State(accounts(), (Account) session.getAttribute(ATTRIBUTE));
+        return stateOf((Account) session.getAttribute(ATTRIBUTE));
     }
 
     @PostMapping
@@ -49,7 +58,7 @@ public class SessionController {
         var selected = choices.stream().filter(a -> a.key().equals(login.key())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "请选择有效的模拟身份"));
         session.setAttribute(ATTRIBUTE, selected);
-        return new State(choices, selected);
+        return stateOf(selected);
     }
 
     @DeleteMapping

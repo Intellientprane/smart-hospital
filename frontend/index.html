@@ -30,6 +30,7 @@
         </svg>
         智慧医院
       </strong>
+      <span v-if="user && demoDateAdvanced" class="demo-pill" role="status" :title="'演示业务日期 ' + businessDate + '（真实日期 ' + realDate + '）'">演示日期 {{ businessDate }}</span>
       <nav v-if="bookingPage" :class="{ history }" aria-label="门诊服务">
         <button :aria-pressed="!history" @click="changeView(false)"><ui-icon name="calendar"></ui-icon>预约挂号</button>
         <button :aria-pressed="history" @click="changeView(true)"><ui-icon name="list"></ui-icon>我的预约</button>
@@ -562,7 +563,7 @@
             <div class="ticket-no" :class="{ called: t.status === 'CALLED' }">{{ t.ticketNo }}</div>
             <div class="manage-main">
               <strong>{{ t.doctor }} <small>{{ t.department }} · {{ visitDay(t.date) }} {{ periodName(t.period) }}</small></strong>
-              <p>状态 {{ queueStatus(t.status) }} · 未到 {{ t.noShowCount }} 次<span v-if="t.status === 'SKIPPED'" class="warn-text"> · 已过号，待处理</span></p>
+              <p>患者 {{ t.patientName || '—' }} · 就诊单 #{{ t.visitOrderId }} · 状态 {{ queueStatus(t.status) }} · 未到 {{ t.noShowCount }} 次<span v-if="t.status === 'SKIPPED'" class="warn-text"> · 已过号，待处理</span></p>
               <small v-if="t.status === 'WAITING'" class="action-hint">候诊中：先点上方“叫下一号”，叫到后才可完成就诊或登记未到。</small>
               <small v-else-if="t.status === 'CALLED'" class="action-hint">已叫号：可完成就诊或登记未到（连续三次未到自动过号）。</small>
               <small v-else-if="t.status === 'SKIPPED'" class="action-hint">已过号：由医护决定是否重新排队。</small>
@@ -573,6 +574,194 @@
               <button class="secondary" :disabled="saving || t.status !== 'SKIPPED'" @click="staffQueueAction('requeue', t.id)">重新排队</button>
             </div>
           </article>
+        </section>
+      </template>
+      <template v-else-if="page === 'report'">
+        <div class="hero welcome">
+          <h1>报告查询</h1>
+          <p>查看检查结果与历史对比；未出具、待审核或已退回时只显示“报告出具中”，不展示报告正文。</p>
+        </div>
+        <div v-if="reportsError" class="error" role="alert">{{ reportsError }} <button @click="loadReports">重新加载</button></div>
+        <p v-if="reportsBusy && !reports.length" class="panel empty" role="status">正在读取检查报告…</p>
+        <section v-else-if="!reports.length && !reportsError" class="panel empty">
+          <ui-icon name="grid"></ui-icon><h2>暂无检查报告</h2><p>缴费并完成检查后，报告会在这里显示。</p>
+        </section>
+        <template v-else-if="reports.length">
+          <section v-if="publishedReports.length >= 2" class="panel compare-panel">
+            <h2>历史结果对比</h2>
+            <p class="manage-hint">选择同一检查项目的两份已发布报告，按报告日期从早到晚对比指标与异常标记。</p>
+            <div class="compare-picker">
+              <label>报告 A
+                <select v-model="compareLeft">
+                  <option value="">请选择</option>
+                  <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
+                </select>
+              </label>
+              <label>报告 B
+                <select v-model="compareRight">
+                  <option value="">请选择</option>
+                  <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
+                </select>
+              </label>
+              <button class="primary" :disabled="compareBusy" @click="compareReports">{{ compareBusy ? '对比中…' : '开始对比' }}</button>
+            </div>
+            <div v-if="compareError" class="error" role="alert">{{ compareError }}</div>
+            <template v-if="comparison">
+              <p class="manage-hint">对比项目：{{ comparison.examName }} · 左列 {{ comparison.left.reportDate }} · 右列 {{ comparison.right.reportDate }}</p>
+              <table class="fee-table compare-table">
+                <thead><tr><th>指标</th><th>{{ comparison.left.reportDate }}</th><th>{{ comparison.right.reportDate }}</th><th>参考范围</th></tr></thead>
+                <tbody>
+                  <tr v-for="row in comparison.rows" :key="row.name">
+                    <td>{{ row.name }} <small v-if="row.unit">{{ row.unit }}</small></td>
+                    <td><b :class="{ 'abnormal-text': row.leftFlag !== 'NORMAL' }">{{ row.leftValue }}</b> <small v-if="row.leftFlag !== 'NORMAL'">{{ flagText(row.leftFlag) }}</small></td>
+                    <td><b :class="{ 'abnormal-text': row.rightFlag !== 'NORMAL' }">{{ row.rightValue }}</b> <small v-if="row.rightFlag !== 'NORMAL'">{{ flagText(row.rightFlag) }}</small></td>
+                    <td>{{ row.referenceRange || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </template>
+          </section>
+          <section class="manage-list" aria-label="检查报告列表">
+            <article v-for="r in reports" :key="r.id" class="panel manage-row">
+              <div class="manage-main">
+                <strong>{{ r.examName }} <small>{{ r.examCode }} · {{ r.department }} · {{ r.doctor }}</small></strong>
+                <p v-if="r.status === 'PUBLISHED'">报告日期 {{ r.reportDate }} · 异常指标 {{ r.abnormalCount }} 项</p>
+                <p v-else><span class="tag draft">{{ r.statusText }}</span></p>
+                <small v-if="r.status === 'PUBLISHED'" class="action-hint">{{ r.summary || '点击查看详情' }}</small>
+                <small v-else class="action-hint">报告尚未发布，暂不提供结果内容。</small>
+              </div>
+              <div class="row-actions">
+                <button class="secondary" :disabled="reportDetailBusy" @click="openReport(r)">查看详情</button>
+              </div>
+            </article>
+          </section>
+          <div v-if="reportDetailError" class="error" role="alert">{{ reportDetailError }}</div>
+          <section v-if="reportDetail" class="panel report-detail">
+            <div class="bill-head">
+              <div><strong>{{ reportDetail.examName }} <small>{{ reportDetail.examCode }}</small></strong>
+                <p>{{ reportDetail.department }} · {{ reportDetail.doctor }} · <span v-if="reportDetail.reportDate">报告日期 {{ reportDetail.reportDate }}</span></p></div>
+              <button class="secondary" @click="reportDetail = null">收起</button>
+            </div>
+            <p v-if="reportDetail.status !== 'PUBLISHED'" class="notice">{{ reportDetail.statusText }}</p>
+            <template v-else>
+              <table class="fee-table">
+                <thead><tr><th>指标</th><th>结果</th><th>参考范围</th><th>标记</th></tr></thead>
+                <tbody>
+                  <tr v-for="item in reportDetail.indicators" :key="item.id">
+                    <td>{{ item.name }}</td>
+                    <td><b :class="{ 'abnormal-text': item.flag !== 'NORMAL' }">{{ item.value }}</b> <small>{{ item.unit }}</small></td>
+                    <td>{{ item.referenceRange || '—' }}</td>
+                    <td><span class="tag" :class="item.flag === 'NORMAL' ? 'open' : 'suspended'">{{ flagText(item.flag) }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="reportDetail.summary" class="report-text"><b>结果摘要：</b>{{ reportDetail.summary }}</p>
+              <p v-if="reportDetail.conclusion" class="report-text"><b>结论：</b>{{ reportDetail.conclusion }}</p>
+              <p class="manage-hint">报告日期 {{ reportDetail.reportDate }} · 来源 {{ reportDetail.source }}</p>
+            </template>
+          </section>
+        </template>
+      </template>
+      <template v-else-if="page === 'staff-report'">
+        <div class="hero welcome">
+          <h1>报告审核</h1>
+          <p>未出具报告不进入审核队列；同科另一位医护可退回或通过，退回必须填写原因，每次审核都会留痕。</p>
+        </div>
+        <div v-if="reviewNotice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ reviewNotice }}</div>
+        <div v-if="reviewError" class="error" role="alert">{{ reviewError }} <button @click="loadStaffReports">重新加载</button></div>
+        <p v-if="staffReportsBusy && !staffReports" class="panel empty" role="status">正在读取待审核报告…</p>
+        <template v-else-if="staffReports">
+          <div class="staff-queue-toolbar">
+            <div><span class="tag open">{{ staffReports.department }}</span>
+              <small>待审核 {{ staffReports.pending.length }} 份 · 已退回 {{ staffReports.returned.length }} 份</small></div>
+            <div class="form-actions">
+              <button class="secondary" :disabled="staffReportsBusy" @click="loadStaffReports">刷新</button>
+            </div>
+          </div>
+          <h2 class="report-section-title">待审核</h2>
+          <section v-if="!staffReports.pending.length" class="panel empty">
+            <ui-icon name="book"></ui-icon><h2>暂无待审核报告</h2><p>新提交的报告会出现在这里。</p>
+          </section>
+          <section v-else class="manage-list" aria-label="待审核报告">
+            <article v-for="r in staffReports.pending" :key="r.id" class="panel report-row">
+              <div class="bill-head">
+                <div><strong>{{ r.examName }} <small>{{ r.examCode }} · {{ r.patientName }}</small></strong>
+                  <p>{{ r.department }} · {{ visitDay(r.visitDate) }} · 就诊单 #{{ r.visitOrderId }} · 提交人 {{ r.submittedByName || '—' }} · {{ lastUpdateText(r.submittedAt) }}</p></div>
+                <span class="tag draft">待审核</span>
+              </div>
+              <table class="fee-table">
+                <thead><tr><th>指标</th><th>结果</th><th>参考范围</th><th>标记</th></tr></thead>
+                <tbody>
+                  <tr v-for="item in r.indicators" :key="item.id">
+                    <td>{{ item.name }}</td>
+                    <td><b :class="{ 'abnormal-text': item.flag !== 'NORMAL' }">{{ item.value }}</b> <small>{{ item.unit }}</small></td>
+                    <td>{{ item.referenceRange || '—' }}</td>
+                    <td><span class="tag" :class="item.flag === 'NORMAL' ? 'open' : 'suspended'">{{ flagText(item.flag) }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="r.summary" class="report-text"><b>结果摘要：</b>{{ r.summary }}</p>
+              <p v-if="r.conclusion" class="report-text"><b>结论：</b>{{ r.conclusion }}</p>
+              <div v-if="r.reviews.length" class="review-log">
+                <small v-for="log in r.reviews" :key="log.id">审核留痕 · {{ log.reviewerName }} · {{ log.conclusion }} · {{ lastUpdateText(log.reviewedAt) }}<template v-if="log.reason"> · {{ log.reason }}</template></small>
+              </div>
+              <small v-if="!r.canReview" class="action-hint">本人提交的报告需由同科另一位医护审核。</small>
+              <form class="manage-form review-form" novalidate @submit.prevent="reviewReport('return', r)">
+                <label>退回原因（必填）
+                  <input type="text" maxlength="300" v-model.trim="reviewReasons[r.id]" placeholder="说明需要修改的内容">
+                </label>
+                <div class="form-actions">
+                  <button class="secondary" type="submit" :disabled="reviewBusy">退回</button>
+                  <button class="primary" type="button" :disabled="reviewBusy || !r.canReview" @click="reviewReport('approve', r)">审核通过并发布</button>
+                </div>
+              </form>
+            </article>
+          </section>
+          <h2 class="report-section-title">已退回</h2>
+          <section v-if="!staffReports.returned.length" class="panel empty">
+            <ui-icon name="book"></ui-icon><h2>暂无已退回报告</h2><p>退回后的报告会保留原因，等待重新提交。</p>
+          </section>
+          <section v-else class="manage-list" aria-label="已退回报告">
+            <article v-for="r in staffReports.returned" :key="r.id" class="panel report-row">
+              <div class="bill-head">
+                <div><strong>{{ r.examName }} <small>{{ r.examCode }} · {{ r.patientName }}</small></strong>
+                  <p>{{ r.department }} · {{ visitDay(r.visitDate) }} · 就诊单 #{{ r.visitOrderId }} · 提交人 {{ r.submittedByName || '—' }}</p></div>
+                <span class="tag suspended">已退回</span>
+              </div>
+              <p class="warn-text">退回原因：{{ r.lastReturnReason || '—' }}</p>
+              <div v-if="r.reviews.length" class="review-log">
+                <small v-for="log in r.reviews" :key="log.id">审核留痕 · {{ log.reviewerName }} · {{ log.conclusion }} · {{ lastUpdateText(log.reviewedAt) }}<template v-if="log.reason"> · {{ log.reason }}</template></small>
+              </div>
+              <div class="form-actions">
+                <button class="secondary" :disabled="reviewBusy || !r.canResubmit" @click="resubmitReport(r)">重新提交审核</button>
+              </div>
+            </article>
+          </section>
+        </template>
+      </template>
+      <template v-else-if="page === 'demo-date'">
+        <div class="hero welcome">
+          <h1>演示日期</h1>
+          <p>仅限课程演示：推进业务日期，把“预约到次日”的号源变为“当日就诊”，串联缴费、签到叫号、报告审核与查询。</p>
+        </div>
+        <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
+        <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadDemoDate">重新加载</button></div>
+        <p v-if="demoBusy && !demoDate" class="panel empty" role="status">正在读取演示日期…</p>
+        <section v-else-if="demoDate" class="panel manage-panel">
+          <h2>当前业务日期</h2>
+          <p class="demo-date-now">{{ demoDate.businessDate }}
+            <span v-if="demoDate.advanced" class="tag suspended">已推进 {{ demoDate.offsetDays }} 天</span>
+            <span v-else class="tag open">与真实日期一致</span>
+          </p>
+          <p class="manage-hint">真实日期 {{ demoDate.realDate }}。{{ demoDate.note }}</p>
+          <form class="manage-form" novalidate @submit.prevent="demoDateAction('advance')">
+            <label>推进天数（1～7 天）<input type="number" min="1" max="7" step="1" v-model.number="demoDays"></label>
+            <div class="form-actions">
+              <button class="primary" :disabled="saving">{{ saving ? '处理中…' : '推进业务日期' }}</button>
+              <button type="button" class="secondary" :disabled="saving || !demoDate.advanced" @click="demoDateAction('reset')">恢复真实日期</button>
+            </div>
+          </form>
+          <p class="manage-hint">推进后，后端放号范围、预约、缴费、签到叫号、报告审核与留痕时间统一按新业务日期判断；已过去的班次不再出现在患者端。偏移量保存在本地演示库中，重启后仍保持，演示结束请恢复真实日期。</p>
         </section>
       </template>
     </div>

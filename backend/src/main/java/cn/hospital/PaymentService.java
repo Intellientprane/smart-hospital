@@ -46,11 +46,13 @@ public class PaymentService {
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
+    private final ReportService reports;
 
-    public PaymentService(JdbcClient db, Clock clock, OperationLog log) {
+    public PaymentService(JdbcClient db, Clock clock, OperationLog log, ReportService reports) {
         this.db = db;
         this.clock = clock;
         this.log = log;
+        this.reports = reports;
     }
 
     /** 启动与查询时补齐当日就诊单的模拟费用；只在对应就诊单没有明细时写入，重启不重复生成。 */
@@ -232,6 +234,8 @@ public class PaymentService {
                     // 同一缴费明细只入队一次。
                 }
             }
+            // 第 6 天：检查已缴费入队后，为同一就诊单生成/补录待审核报告，供同科另一位医护审核发布。
+            reports.onExamsPaid(fresh.visitOrderId());
             after = "PAID；检查入队 " + enqueued + " 项";
         } else {
             String dbStatus = "FAIL".equals(result) ? "FAILED" : result;

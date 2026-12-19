@@ -85,12 +85,18 @@ const app = createApp({
       }
       return [...doctors.values()].filter(doctor =>
         !this.doctorName || this.doctorName === doctor.name)
+    },
+    publishedReports() {
+      return this.reports.filter(report => report.status === 'PUBLISHED')
     }
   },
   watch: {
     theme: {
       immediate: true,
       handler(theme) {
+        // 第 6 天修复：挂载根节点上的 :data-skin 不会由 Vue 求值，三主题的样式覆盖一直未命中；
+        // 统一写到 <html> 上，使 portal.css 的 [data-skin="sketch"/"simple"] 选择器生效。
+        document.documentElement.dataset.skin = theme
         for (const style of document.querySelectorAll('link[data-theme]')) {
           style.media = style.dataset.theme === theme ? 'all' : 'not all'
         }
@@ -119,6 +125,9 @@ const app = createApp({
         Object.assign(this, visitState())
         this.accounts = data?.accounts || this.accounts
         this.user = data?.current || null
+        this.businessDate = data?.businessDate || ''
+        this.realDate = data?.realDate || ''
+        this.demoDateAdvanced = !!data?.demoDateAdvanced
         if (key !== undefined) this.channel?.postMessage('changed')
         window.scrollTo(0, 0)
       } catch {
@@ -188,6 +197,21 @@ const app = createApp({
       } else if (page === 'staff-queue') {
         this.staffQueue = null
         this.loadStaffQueue()
+      } else if (page === 'report') {
+        this.reports = []
+        this.reportDetail = null
+        this.comparison = null
+        this.compareLeft = this.compareRight = ''
+        this.reportsError = this.reportDetailError = this.compareError = ''
+        this.loadReports()
+      } else if (page === 'staff-report') {
+        this.staffReports = null
+        this.reviewReasons = {}
+        this.reviewNotice = this.reviewError = ''
+        this.loadStaffReports()
+      } else if (page === 'demo-date') {
+        this.demoDate = null
+        this.loadDemoDate()
       }
       window.scrollTo(0, 0)
     },
@@ -1001,6 +1025,173 @@ const app = createApp({
         this.error = this.errorText(error, '切换数据源失败，请重试。')
       } finally {
         this.sourceBusy = false
+      }
+    },
+    // ----- 第 5 天：患者报告查询与历史对比 -----
+    flagText(flag) {
+      return { HIGH: '偏高', LOW: '偏低', NORMAL: '正常' }[flag] || '—'
+    },
+    async loadReports() {
+      const version = ++this.version
+      this.reportsBusy = true
+      this.reportsError = ''
+      try {
+        const data = await request('/reports/mine', { headers: this.authHeaders() })
+        if (version === this.version) {
+          this.reports = data || []
+          this.comparison = null
+          this.compareLeft = this.compareRight = ''
+        }
+      } catch (error) {
+        if (version === this.version) {
+          this.reports = []
+          this.reportsError = this.errorText(error, '读取检查报告失败，请检查本机服务。')
+        }
+      } finally {
+        if (version === this.version) this.reportsBusy = false
+      }
+    },
+    async openReport(report) {
+      const version = this.version
+      this.reportDetailBusy = true
+      this.reportDetailError = ''
+      this.reportDetail = null
+      try {
+        const detail = await request('/reports/' + report.id, { headers: this.authHeaders() })
+        if (version === this.version) this.reportDetail = detail
+      } catch (error) {
+        if (version === this.version) this.reportDetailError = this.errorText(error, '读取报告详情失败，请稍后重试。')
+      } finally {
+        if (version === this.version) this.reportDetailBusy = false
+      }
+    },
+    async compareReports() {
+      if (this.compareBusy) return
+      this.compareError = ''
+      this.comparison = null
+      const left = Number(this.compareLeft)
+      const right = Number(this.compareRight)
+      if (!left || !right) {
+        this.compareError = '请先选择两份已发布的检查报告。'
+        return
+      }
+      if (left === right) {
+        this.compareError = '请选择两份不同的报告进行对比。'
+        return
+      }
+      this.compareBusy = true
+      try {
+        this.comparison = await request('/reports/compare?left=' + left + '&right=' + right, { headers: this.authHeaders() })
+      } catch (error) {
+        this.compareError = this.errorText(error, '报告对比失败，请稍后重试。')
+      } finally {
+        this.compareBusy = false
+      }
+    },
+    // ----- 第 5 天：医护审核与发布报告 -----
+    async loadStaffReports() {
+      const version = ++this.version
+      this.staffReportsBusy = true
+      this.reviewError = ''
+      try {
+        const data = await request('/staff/reports', { headers: this.authHeaders() })
+        if (version === this.version) {
+          this.staffReports = data
+          this.reviewReasons = {}
+        }
+      } catch (error) {
+        if (version === this.version) {
+          this.staffReports = null
+          this.reviewError = this.errorText(error, '读取待审核报告失败，请检查本机服务。')
+        }
+      } finally {
+        if (version === this.version) this.staffReportsBusy = false
+      }
+    },
+    async reviewReport(action, report) {
+      if (this.reviewBusy) return
+      this.reviewNotice = this.reviewError = ''
+      const reason = String(this.reviewReasons[report.id] || '').trim()
+      if (action === 'return' && !reason) {
+        this.reviewError = '退回报告必须填写原因。'
+        return
+      }
+      this.reviewBusy = true
+      try {
+        const data = await request('/staff/reports/' + report.id + '/' + action, {
+          method: 'POST', headers: this.jsonHeaders(),
+          body: JSON.stringify(action === 'return' ? { reason: reason } : { comment: '' })
+        })
+        this.staffReports = data
+        this.reviewReasons = { ...this.reviewReasons, [report.id]: '' }
+        this.reviewNotice = action === 'return'
+          ? '已退回，患者端仍显示“报告出具中”。'
+          : '审核通过并发布，患者本人现在可以查看报告。'
+      } catch (error) {
+        this.reviewError = this.errorText(error, '审核操作失败，请刷新后重试。')
+      } finally {
+        this.reviewBusy = false
+      }
+    },
+    // ----- 第 6 天：管理员仅限演示的业务日期推进 -----
+    async loadDemoDate() {
+      const version = ++this.version
+      this.demoBusy = true
+      this.error = ''
+      try {
+        const data = await request('/admin/demo-date', { headers: this.authHeaders() })
+        if (version === this.version) {
+          this.demoDate = data
+          this.businessDate = data.businessDate
+          this.realDate = data.realDate
+          this.demoDateAdvanced = data.advanced
+        }
+      } catch (error) {
+        if (version === this.version) this.error = this.errorText(error, '读取演示日期失败，请检查本机服务。')
+      } finally {
+        if (version === this.version) this.demoBusy = false
+      }
+    },
+    async demoDateAction(action) {
+      if (this.saving) return
+      this.saving = true
+      this.notice = ''
+      this.error = ''
+      let ok = false
+      try {
+        const body = action === 'advance' ? JSON.stringify({ days: this.num(this.demoDays) }) : undefined
+        const data = await request('/admin/demo-date/' + action, {
+          method: 'POST', headers: body ? this.jsonHeaders() : this.authHeaders(), body
+        })
+        this.demoDate = data
+        this.businessDate = data.businessDate
+        this.realDate = data.realDate
+        this.demoDateAdvanced = data.advanced
+        this.notice = action === 'advance'
+          ? '业务日期已推进到 ' + data.businessDate + '（相对真实日期 +' + data.offsetDays + ' 天），所有角色与接口按新日期判断。'
+          : '已恢复真实日期 ' + data.businessDate + '（偏移 0 天）。'
+        ok = true
+      } catch (error) {
+        this.error = this.errorText(error, '调整演示日期失败，请刷新后重试。')
+      } finally {
+        this.saving = false
+      }
+      if (ok) this.channel?.postMessage('changed')
+    },
+    async resubmitReport(report) {
+      if (this.reviewBusy) return
+      this.reviewNotice = this.reviewError = ''
+      this.reviewBusy = true
+      try {
+        const data = await request('/staff/reports/' + report.id + '/resubmit', {
+          method: 'POST', headers: this.authHeaders()
+        })
+        this.staffReports = data
+        this.reviewNotice = '已重新提交，等待同科另一位医护审核。'
+      } catch (error) {
+        this.reviewError = this.errorText(error, '重新提交失败，请刷新后重试。')
+      } finally {
+        this.reviewBusy = false
       }
     }
   }
