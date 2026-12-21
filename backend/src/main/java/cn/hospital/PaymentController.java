@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 
 /** 患者缴费入口：当日账单、创建订单、模拟支付/回调与超时核对。 */
@@ -24,6 +25,11 @@ public class PaymentController {
 
     private int patient(HttpServletRequest request) {
         return SessionController.require(request, "patient").id();
+    }
+
+    @GetMapping("/bills")
+    List<PaymentService.Bill> bills(HttpServletRequest request) {
+        return payments.bills(patient(request));
     }
 
     @GetMapping("/bill")

@@ -67,8 +67,9 @@ function visitState() {
     ruleForm: { horizonDays: '', defaultCapacity: '', maxAddPerShift: '' },
     rescheduleRecord: null, rescheduleSlots: [], rescheduleBusy: false, rescheduleError: '',
     // 第 4 天：门诊缴费、签到候诊与医护叫号状态，切换身份或退出时一并清空。
-    bill: null, payBusy: false, payNotice: '', payError: '', paymentMode: 'idle',
-    queue: null, queueBusy: false, queueNotice: '', queueError: '', queueMode: 'idle',
+    selectedVisitId: null, bills: [], queues: [],
+    payBusy: false, payNotice: '', payError: '', paymentMode: 'idle',
+    queueBusy: false, queueNotice: '', queueError: '', queueMode: 'idle',
     staffQueue: null, staffQueueBusy: false, sourceBusy: false,
     // 第 5 天：检查报告查询、历史对比与医护审核状态，切换身份或退出时一并清空。
     reports: [], reportsBusy: false, reportsError: '', reportDetail: null, reportDetailBusy: false,

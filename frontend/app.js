@@ -86,6 +86,12 @@ const app = createApp({
       return [...doctors.values()].filter(doctor =>
         !this.doctorName || this.doctorName === doctor.name)
     },
+    bill() {
+      return this.bills.find(b => b.visitOrderId === this.selectedVisitId) || this.bills[0]
+    },
+    queue() {
+      return this.queues.find(q => q.visitOrderId === this.selectedVisitId) || this.queues[0]
+    },
     publishedReports() {
       return this.reports.filter(report => report.status === 'PUBLISHED')
     }
@@ -185,12 +191,12 @@ const app = createApp({
         this.resetTemplateForm()
         this.loadAdminConfig()
       } else if (page === 'payment') {
-        this.bill = null
+        this.bills = []
         this.paymentMode = 'idle'
         this.payNotice = this.payError = ''
         this.loadBill()
       } else if (page === 'queue') {
-        this.queue = null
+        this.queues = []
         this.queueMode = 'idle'
         this.queueNotice = this.queueError = ''
         this.loadQueue()
@@ -852,16 +858,24 @@ const app = createApp({
     payStatus(status) {
       return { PENDING: '待支付', PAYING: '支付中', PAID: '已支付', FAILED: '支付失败', TIMEOUT: '超时未付' }[status] || status || '待缴费'
     },
+    selectVisit(id) {
+      this.selectedVisitId = id
+      this.payNotice = this.payError = this.queueNotice = this.queueError = ''
+      this.paymentMode = this.queueMode = 'idle'
+    },
     async loadBill() {
       const version = ++this.version
       this.payBusy = true
       this.payError = ''
       try {
-        const bill = await request('/payments/bill', { headers: this.authHeaders() })
-        if (version === this.version) this.bill = bill
+        const bills = await request('/payments/bills', { headers: this.authHeaders() })
+        if (version === this.version) {
+          this.bills = bills
+          this.selectedVisitId = this.bill?.visitOrderId ?? null
+        }
       } catch (error) {
         if (version === this.version) {
-          this.bill = null
+          this.bills = []
           this.payError = this.errorText(error, '读取费用明细失败，请检查本机服务。')
         }
       } finally {
@@ -872,37 +886,42 @@ const app = createApp({
       if (this.payBusy || !this.bill) return
       this.payBusy = true
       this.payNotice = this.payError = ''
+      const version = this.version
       try {
         const bill = await request('/payments/orders', {
           method: 'POST', headers: this.jsonHeaders(),
           body: JSON.stringify({ visitOrderId: this.bill.visitOrderId })
         })
-        this.bill = bill
+        if (version !== this.version) return
+        this.bills = this.bills.map(b => b.visitOrderId === bill.visitOrderId ? bill : b)
         this.paymentMode = 'pay'
         this.payNotice = '已创建模拟缴费单，支付结果以平台回调为准。'
       } catch (error) {
+        if (version !== this.version) return
         this.payError = this.errorText(error, '创建缴费单失败，请重试。')
       } finally {
-        this.payBusy = false
+        if (version === this.version) this.payBusy = false
       }
     },
     async simulatePay(outcome) {
       if (this.payBusy || !this.bill?.orderId) return
       this.payBusy = true
       this.payNotice = this.payError = ''
+      const version = this.version
       try {
         const result = await request('/payments/orders/' + this.bill.orderId + '/pay', {
           method: 'POST', headers: this.jsonHeaders(),
           body: JSON.stringify({ outcome })
         })
+        if (version !== this.version) return
         this.paymentMode = outcome === 'TIMEOUT' ? 'timeout' : 'done'
         this.payNotice = result.message + (result.enqueued ? ' 检查项目已入队 ' + result.enqueued + ' 项。' : '')
         if (result.duplicate) this.payNotice = result.message
       } catch (error) {
+        if (version !== this.version) return
         this.payError = this.errorText(error, '支付处理失败，请刷新后确认订单状态。')
       } finally {
-        this.payBusy = false
-        await this.loadBill()
+        if (version === this.version) await this.loadBill()
       }
     },
     async sendCallback(result) {
@@ -910,34 +929,38 @@ const app = createApp({
       this.payBusy = true
       this.payNotice = this.payError = ''
       const idemKey = this.bill.idemKey + ':' + result
+      const version = this.version
       try {
         const feedback = await request('/payments/callbacks', {
           method: 'POST', headers: this.jsonHeaders(),
           body: JSON.stringify({ orderId: this.bill.orderId, idemKey, result })
         })
+        if (version !== this.version) return
         this.payNotice = feedback.message + (feedback.enqueued ? ' 检查项目已入队 ' + feedback.enqueued + ' 项。' : '')
         this.paymentMode = result === 'SUCCESS' ? 'done' : result === 'TIMEOUT' ? 'timeout' : 'pay'
       } catch (error) {
+        if (version !== this.version) return
         this.payError = this.errorText(error, '回调模拟失败，请重试。')
       } finally {
-        this.payBusy = false
-        await this.loadBill()
+        if (version === this.version) await this.loadBill()
       }
     },
     async reconcilePay() {
       if (this.payBusy) return
       this.payBusy = true
       this.payNotice = this.payError = ''
+      const version = this.version
       try {
         const result = await request('/payments/reconcile', { method: 'POST', headers: this.authHeaders() })
+        if (version !== this.version) return
         this.payNotice = result.timedOut
           ? '定时任务已核对：' + result.timedOut + ' 笔超时订单确认为未支付，无成功记录。'
           : '定时任务已核对：当前无超时订单。'
       } catch (error) {
+        if (version !== this.version) return
         this.payError = this.errorText(error, '核对失败，请重试。')
       } finally {
-        this.payBusy = false
-        await this.loadBill()
+        if (version === this.version) await this.loadBill()
       }
     },
     // ----- 患者：签到与候诊 -----
@@ -949,11 +972,14 @@ const app = createApp({
       this.queueBusy = true
       this.queueError = ''
       try {
-        const queue = await request('/queue/mine', { headers: this.authHeaders() })
-        if (version === this.version) this.queue = queue
+        const queues = await request('/queue/visits', { headers: this.authHeaders() })
+        if (version === this.version) {
+          this.queues = queues
+          this.selectedVisitId = this.queue?.visitOrderId ?? null
+        }
       } catch (error) {
         if (version === this.version) {
-          this.queue = null
+          this.queues = []
           this.queueError = this.errorText(error, '读取候诊信息失败，请检查本机服务。')
         }
       } finally {
@@ -969,17 +995,19 @@ const app = createApp({
       }
       this.queueBusy = true
       this.queueNotice = this.queueError = ''
+      const version = this.version
       try {
         await request('/queue/checkin', {
           method: 'POST', headers: this.jsonHeaders(), body: JSON.stringify({ visitOrderId })
         })
+        if (version !== this.version) return
         this.queueNotice = '签到成功，已进入候诊队列。'
         this.queueMode = 'waiting'
       } catch (error) {
+        if (version !== this.version) return
         this.queueError = this.errorText(error, '签到失败，请重试。')
       } finally {
-        this.queueBusy = false
-        await this.loadQueue()
+        if (version === this.version) await this.loadQueue()
       }
     },
     todayText() {

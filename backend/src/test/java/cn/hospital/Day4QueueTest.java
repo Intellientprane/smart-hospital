@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:day4queue;DB_CLOSE_DELAY=-1")
 class Day4QueueTest {
     @Autowired QueueService queue;
+    @Autowired PaymentService payments;
     @Autowired JdbcClient db;
 
     @BeforeEach
@@ -140,5 +141,62 @@ class Day4QueueTest {
         var ticket = queue.checkIn(1, visit);
         assertThrows(ResponseStatusException.class, () -> queue.noShow(21, ticket.id()));
         assertThrows(ResponseStatusException.class, () -> queue.requeue(21, ticket.id()));
+    }
+
+    @Test
+    void twoDepartmentsKeepSeparateBillsAndTickets() {
+        long first = visitOrder(2, 31, "PM");
+        long second = visitOrder(2, 21, "AM");
+        assertTrue(payments.bills(1).isEmpty());
+        assertTrue(queue.myQueues(1).isEmpty());
+        assertEquals(2, payments.bills(2).size());
+        assertEquals(2, queue.myQueues(2).size());
+
+        var created = payments.createOrder(2, first);
+        assertEquals(first, created.visitOrderId());
+        assertEquals(created.orderId(), payments.createOrder(2, first).orderId());
+        payments.initiatePay(2, created.orderId(), "SUCCESS");
+        var bills = payments.bills(2);
+        assertEquals("PAID", bills.stream().filter(b -> b.visitOrderId() == first).findFirst().orElseThrow().orderStatus());
+        assertNull(bills.stream().filter(b -> b.visitOrderId() == second).findFirst().orElseThrow().orderStatus());
+        var other = payments.createOrder(2, second);
+        assertNotEquals(created.orderId(), other.orderId());
+        payments.initiatePay(2, other.orderId(), "SUCCESS");
+        assertTrue(payments.bills(2).stream().allMatch(b -> "PAID".equals(b.orderStatus())));
+
+        queue.checkIn(2, first);
+        var queues = queue.myQueues(2);
+        assertEquals(1, queues.stream().filter(QueueService.PatientQueue::checkedIn).count());
+        assertEquals(first, queues.stream().filter(QueueService.PatientQueue::checkedIn)
+                .findFirst().orElseThrow().visitOrderId());
+        queue.checkIn(2, second);
+        assertTrue(queue.myQueues(2).stream().allMatch(QueueService.PatientQueue::checkedIn));
+    }
+
+    @Test
+    void morningBeforeAfternoonAndRequeueAfterAfternoonDone() {
+        var pm = queue.checkIn(2, visitOrder(2, 21, "PM"));
+        var am = queue.checkIn(1, visitOrder(1, 21, "AM"));
+        assertEquals(1, queue.myQueue(2).ahead());
+        assertEquals(0, queue.myQueue(1).ahead());
+        queue.source(21, false);
+        assertFalse(queue.myQueue(1).available());
+        assertFalse(queue.myQueue(2).available());
+        queue.source(21, true);
+
+        for (int i = 0; i < 3; i++) {
+            queue.callNext(21);
+            assertEquals("CALLED", queue.myQueue(1).ticket().status());
+            assertEquals("WAITING", queue.myQueue(2).ticket().status());
+            queue.noShow(21, am.id());
+        }
+        queue.callNext(21);
+        queue.done(21, pm.id());
+        queue.requeue(21, am.id());
+        queue.callNext(21);
+        assertEquals("CALLED", queue.myQueue(1).ticket().status());
+        assertEquals("DONE", queue.myQueue(2).ticket().status());
+        assertEquals(2, queue.myQueue(1).currentNo());
+        assertEquals(1, queue.myQueue(2).currentNo());
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.springframework.http.HttpStatus.*;
@@ -28,18 +29,17 @@ public class QueueService {
     public record StaffQueue(int currentNo, boolean sourceAvailable, LocalDateTime lastUpdate,
                              List<Ticket> tickets, int waiting) {}
 
-    private record VisitRow(long visitOrderId, int doctorId, String department, String doctor,
-                            LocalDate date, Period period) {}
-
     private static final int NO_SHOW_LIMIT = 3;
     private static final int MINUTES_PER_PATIENT = 5;
 
+    private final TodayVisits visits;
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
 
-    public QueueService(JdbcClient db, Clock clock, OperationLog log) {
+    public QueueService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log) {
         this.db = db;
+        this.visits = visits;
         this.clock = clock;
         this.log = log;
     }
@@ -47,19 +47,7 @@ public class QueueService {
     /** 签到：只接受 visit_date = 当天 的有效就诊单，每人每单只入队一次。 */
     @Transactional
     public Ticket checkIn(int patientId, long visitOrderId) {
-        var visit = db.sql("""
-                SELECT a.doctor_id, p.name AS department, d.name AS doctor, a.period
-                FROM visit_order vo
-                JOIN appointment a ON a.id = vo.appointment_id
-                JOIN department p ON p.id = a.department_id
-                JOIN doctor d ON d.id = a.doctor_id
-                WHERE vo.id = ? AND a.patient_id = ? AND vo.status = 'BOOKED'
-                  AND a.visit_date = ? AND a.cancelled_at IS NULL
-                """).params(visitOrderId, patientId, LocalDate.now(clock))
-                .query((rs, row) -> new VisitRow(visitOrderId, rs.getInt("doctor_id"),
-                        rs.getString("department"), rs.getString("doctor"), LocalDate.now(clock),
-                        Period.valueOf(rs.getString("period"))))
-                .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "当日就诊单不存在或已取消"));
+        var visit = visits.require(patientId, visitOrderId);
         Integer exists = db.sql("SELECT id FROM queue_ticket WHERE visit_order_id = ?")
                 .param(visitOrderId).query(Integer.class).optional().orElse(null);
         if (exists != null) throw new ResponseStatusException(CONFLICT, "该就诊单已签到，请勿重复排队");
@@ -83,32 +71,23 @@ public class QueueService {
         return ticket(id);
     }
 
-    /** 患者候诊信息：数据源中断时不返回当前号与等待时间，只保留上次更新时间与就诊单。 */
+    public List<PatientQueue> myQueues(int patientId) {
+        return visits.forPatient(patientId).stream().map(this::queueFor).toList();
+    }
+
+    /** 兼容旧版单笔接口，默认返回最新就诊单。 */
     public PatientQueue myQueue(int patientId) {
-        var todayVisit = db.sql("""
-                SELECT vo.id AS visit_order_id, d.id AS doctor_id, p.name AS department, d.name AS doctor,
-                       a.visit_date, a.period
-                FROM visit_order vo
-                JOIN appointment a ON a.id = vo.appointment_id
-                JOIN department p ON p.id = a.department_id
-                JOIN doctor d ON d.id = a.doctor_id
-                WHERE a.patient_id = ? AND vo.status = 'BOOKED' AND a.visit_date = ?
-                  AND a.cancelled_at IS NULL
-                ORDER BY vo.id DESC
-                """).params(patientId, LocalDate.now(clock))
-                .query((rs, row) -> new VisitRow(rs.getLong("visit_order_id"), rs.getInt("doctor_id"),
-                        rs.getString("department"), rs.getString("doctor"),
-                        rs.getObject("visit_date", LocalDate.class), Period.valueOf(rs.getString("period"))))
-                .list().stream().findFirst().orElse(null);
-        if (todayVisit == null) {
-            return new PatientQueue(false, null, null, null, null, null, null, true,
-                    null, null, null, null, null, "今天没有可签到的就诊单，请先预约或到院后签到。");
-        }
+        return visits.forPatient(patientId).stream().findFirst().map(this::queueFor)
+                .orElseGet(() -> new PatientQueue(false, null, null, null, null, null, null, true,
+                        null, null, null, null, null, "今天没有可签到的就诊单，请先预约或到院后签到。"));
+    }
+
+    private PatientQueue queueFor(TodayVisits.Visit todayVisit) {
         var ticketId = db.sql("SELECT id FROM queue_ticket WHERE visit_order_id = ? AND status <> 'CANCELLED'")
                 .param(todayVisit.visitOrderId()).query(Long.class).optional().orElse(null);
         if (ticketId == null) {
             return new PatientQueue(false, todayVisit.visitOrderId(), todayVisit.department(), todayVisit.doctor(),
-                    LocalDate.now(clock), todayVisit.period(), null, true,
+                    todayVisit.date(), todayVisit.period(), null, true,
                     null, null, null, null, null, "请点击“当日签到”进入候诊队列。");
         }
         var row = ticket(ticketId);
@@ -118,17 +97,19 @@ public class QueueService {
                     row.period(), row, false, null, null, null, null, state.lastUpdate(),
                     "排队信息暂不可用，请稍后重试；就诊信息已保留。");
         }
+        // 与叫号顺序一致，下午的等待人数包含仍在候诊的上午患者。
         int ahead = db.sql("""
                 SELECT COUNT(*) FROM queue_ticket
-                WHERE doctor_id = ? AND visit_date = ? AND period = ? AND status = 'WAITING' AND ticket_no < ?
-                """).params(row.doctorId(), row.date(), row.period().name(), row.ticketNo())
+                WHERE doctor_id = ? AND visit_date = ? AND status = 'WAITING'
+                  AND (period < ? OR (period = ? AND ticket_no < ?))
+                """).params(row.doctorId(), row.date(), row.period().name(), row.period().name(), row.ticketNo())
                 .query(Integer.class).single();
         int current = state.currentNo();
         String message = switch (row.status()) {
             case "CALLED" -> "轮到您就诊，请前往 " + row.department() + " 诊室。";
             case "SKIPPED" -> "已过号（连续三次未到），请联系医护确认是否重新排队。";
             case "DONE" -> "本次就诊已完成。";
-            default -> row.ticketNo() == current + 1 ? "下一位即将叫到您，请在候诊区等候。"
+            default -> ahead == 0 ? "下一位即将叫到您，请在候诊区等候。"
                     : "请耐心等候，叫号将以页面显示的当前号为准。";
         };
         return new PatientQueue(true, todayVisit.visitOrderId(), row.department(), row.doctor(), row.date(),
@@ -138,14 +119,9 @@ public class QueueService {
 
     /** 医护查看本人当日队列；只返回 doctor_id = 当前账号 的数据。 */
     public StaffQueue staffQueue(int staffId) {
-        ensureState(staffId, LocalDate.now(clock), Period.AM);
-        ensureState(staffId, LocalDate.now(clock), Period.PM);
-        // 界面以当前有候诊的时段为准。
-        var am = stateRow(staffId, LocalDate.now(clock), Period.AM);
-        var pm = stateRow(staffId, LocalDate.now(clock), Period.PM);
-        var active = db.sql("""
-                SELECT COUNT(*) FROM queue_ticket WHERE doctor_id = ? AND visit_date = ? AND period = 'PM'
-                """).params(staffId, LocalDate.now(clock)).query(Integer.class).single() > 0 ? pm : am;
+        var today = LocalDate.now(clock);
+        var am = ensureState(staffId, today, Period.AM);
+        var pm = ensureState(staffId, today, Period.PM);
         var tickets = db.sql("""
                 SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
                        qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
@@ -154,24 +130,29 @@ public class QueueService {
                 JOIN doctor d ON d.id = qt.doctor_id
                 JOIN department p ON p.id = d.department_id
                 WHERE qt.doctor_id = ? AND qt.visit_date = ?
-                ORDER BY CASE WHEN qt.period = 'AM' THEN 0 ELSE 1 END, qt.ticket_no
-                """).params(staffId, LocalDate.now(clock)).query((rs, row) -> readTicket(rs)).list();
+                ORDER BY qt.period, qt.ticket_no
+                """).params(staffId, today).query((rs, row) -> readTicket(rs)).list();
         int waiting = (int) tickets.stream().filter(t -> "WAITING".equals(t.status())).count();
-        return new StaffQueue(active.currentNo(), active.available(), active.lastUpdate(), tickets, waiting);
+        var latest = pm.lastUpdate().isAfter(am.lastUpdate()) ? pm : am;
+        var active = tickets.stream().filter(t -> t.calledAt() != null)
+                .max(Comparator.comparing(Ticket::calledAt))
+                .map(t -> t.period() == Period.AM ? am : pm).orElse(latest);
+        return new StaffQueue(active.currentNo(), am.available() && pm.available(), latest.lastUpdate(), tickets, waiting);
     }
 
     @Transactional
     public StaffQueue callNext(int staffId) {
-        var state = ensureState(staffId, LocalDate.now(clock), activePeriod(staffId));
-        if (!state.available()) throw new ResponseStatusException(CONFLICT, "排队数据源中断，无法叫号；请先恢复数据源");
+        // 只从仍在候诊的票据中选取，上午优先，时段内按票号叫号。
         var next = db.sql("""
                 SELECT id FROM queue_ticket
-                WHERE doctor_id = ? AND visit_date = ? AND period = ? AND status = 'WAITING'
-                ORDER BY ticket_no LIMIT 1
-                """).params(staffId, LocalDate.now(clock), state.period().name())
-                .query(Long.class).optional()
+                WHERE doctor_id = ? AND visit_date = ? AND status = 'WAITING'
+                ORDER BY period, ticket_no
+                LIMIT 1 FOR UPDATE
+                """).params(staffId, LocalDate.now(clock)).query(Long.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(CONFLICT, "当前没有候诊患者，请先签到"));
         var t = ticket(next);
+        var state = stateRow(staffId, t.date(), t.period());
+        if (!state.available()) throw new ResponseStatusException(CONFLICT, "排队数据源中断，无法叫号；请先恢复数据源");
         db.sql("UPDATE queue_state SET current_no = ?, last_update = ? WHERE id = ?")
                 .params(t.ticketNo(), LocalDateTime.now(clock), state.id()).update();
         db.sql("UPDATE queue_ticket SET status = 'CALLED', called_at = ?, updated_at = ? WHERE id = ?")
@@ -224,13 +205,15 @@ public class QueueService {
     /** 模拟叫号数据源中断/恢复：无论是否变化都更新 last_update，患者端据此显示“上次更新”。 */
     @Transactional
     public StaffQueue source(int staffId, boolean available) {
-        var period = activePeriod(staffId);
-        var state = ensureState(staffId, LocalDate.now(clock), period);
-        db.sql("UPDATE queue_state SET source_available = ?, last_update = ? WHERE id = ?")
-                .params(available, LocalDateTime.now(clock), state.id()).update();
+        // 医护端只有一个数据源开关，两个时段同步切换。
+        var today = LocalDate.now(clock);
+        var am = ensureState(staffId, today, Period.AM);
+        var pm = ensureState(staffId, today, Period.PM);
+        db.sql("UPDATE queue_state SET source_available = ?, last_update = ? WHERE doctor_id = ? AND visit_date = ?")
+                .params(available, LocalDateTime.now(clock), staffId, today).update();
         log.record("staff", staffId, "queue_state", 0, "SOURCE",
                 available ? "AVAILABLE" : "UNAVAILABLE",
-                state.available() ? "可用" : "中断", available ? "数据源恢复" : "数据源中断");
+                am.available() && pm.available() ? "可用" : "中断", available ? "数据源恢复" : "数据源中断");
         return staffQueue(staffId);
     }
 
@@ -259,13 +242,6 @@ public class QueueService {
                     """).params(doctorId, date, period.name(), LocalDateTime.now(clock)).update();
         }
         return stateRow(doctorId, date, period);
-    }
-
-    private Period activePeriod(int doctorId) {
-        Integer count = db.sql("""
-                SELECT COUNT(*) FROM queue_ticket WHERE doctor_id = ? AND visit_date = ? AND period = 'PM'
-                """).params(doctorId, LocalDate.now(clock)).query(Integer.class).single();
-        return count > 0 ? Period.PM : Period.AM;
     }
 
     private Ticket ownedTicket(int staffId, long ticketId) {

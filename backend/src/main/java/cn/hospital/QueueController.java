@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 
 /** 患者签到与候诊入口。 */
@@ -18,6 +19,11 @@ public class QueueController {
 
     public QueueController(QueueService queue) {
         this.queue = queue;
+    }
+
+    @GetMapping("/visits")
+    List<QueueService.PatientQueue> myQueues(HttpServletRequest request) {
+        return queue.myQueues(SessionController.require(request, "patient").id());
     }
 
     @GetMapping("/mine")

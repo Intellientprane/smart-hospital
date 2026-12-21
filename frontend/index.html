@@ -450,6 +450,12 @@
           <h1>门诊缴费</h1>
           <p>费用明细来自当日就诊单；医保与个人自费分列，支付结果以平台回调为准。</p>
         </div>
+        <div v-if="bills.length > 1" class="seg-tabs visit-picker" role="group" aria-label="选择当日就诊单">
+          <button v-for="item in bills" :key="item.visitOrderId" :disabled="payBusy"
+                  :aria-pressed="item.visitOrderId === selectedVisitId" @click="selectVisit(item.visitOrderId)">
+            {{ item.department }} · {{ item.doctor }} · {{ periodName(item.period) }} · {{ payStatus(item.orderStatus) }}
+          </button>
+        </div>
         <div v-if="payNotice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ payNotice }}</div>
         <div v-if="payError" class="error" role="alert">{{ payError }} <button @click="loadBill">重新加载</button></div>
         <p v-if="payBusy && !bill" class="panel empty" role="status">正在读取费用明细…</p>
@@ -502,6 +508,12 @@
           <h1>排队叫号</h1>
           <p>签到后查看当前号、本人号与预计等待；叫号信息只读，过号由医护处理。</p>
         </div>
+        <div v-if="queues.length > 1" class="seg-tabs visit-picker" role="group" aria-label="选择当日就诊单">
+          <button v-for="item in queues" :key="item.visitOrderId" :disabled="queueBusy"
+                  :aria-pressed="item.visitOrderId === selectedVisitId" @click="selectVisit(item.visitOrderId)">
+            {{ item.department }} · {{ item.doctor }} · {{ periodName(item.period) }} · {{ item.checkedIn ? queueStatus(item.ticket.status) : '未签到' }}
+          </button>
+        </div>
         <div v-if="queueNotice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ queueNotice }}</div>
         <div v-if="queueError" class="error" role="alert">{{ queueError }} <button @click="loadQueue">重新加载</button></div>
         <p v-if="queueBusy && !queue" class="panel empty" role="status">正在读取候诊信息…</p>
@@ -527,7 +539,7 @@
                 <h2><ui-icon name="morning"></ui-icon>排队信息暂不可用</h2>
                 <p>叫号数据源暂时中断，为避免显示错误进度，当前号与预计等待暂不显示。</p>
                 <p>上次更新：{{ lastUpdateText(queue.lastUpdate) }} · 就诊信息已保留。</p>
-                <button class="secondary" @click="loadQueue">重试</button>
+                <button class="secondary" :disabled="queueBusy" @click="loadQueue">重试</button>
               </div>
               <div v-else class="queue-numbers">
                 <div><small>当前号</small><b>{{ queue.currentNo }}</b><span>医生正在接诊</span></div>
@@ -535,7 +547,7 @@
                 <div><small>预计等待</small><b>{{ queue.estimatedMinutes }}<i>分钟</i></b><span>前面还有 {{ queue.ahead }} 人</span></div>
               </div>
               <p class="queue-message">{{ queue.message }}</p>
-              <button class="secondary" @click="loadQueue">刷新候诊进度</button>
+              <button class="secondary" :disabled="queueBusy" @click="loadQueue">刷新候诊进度</button>
             </template>
           </section>
         </template>
@@ -543,7 +555,7 @@
       <template v-else-if="page === 'staff-queue'">
         <div class="hero welcome">
           <h1>门诊叫号</h1>
-          <p>逐号推进候诊队列；连续三次未到自动标记过号，是否重新排队由医护决定。</p>
+          <p>上午候诊者优先，同一时段按票号叫号。连续三次未到自动过号，可由医护重新排队。</p>
         </div>
         <div v-if="notice" class="notice" role="status"><ui-icon name="check"></ui-icon>{{ notice }}</div>
         <div v-if="error" class="error" role="alert">{{ error }} <button @click="loadStaffQueue">重新加载</button></div>

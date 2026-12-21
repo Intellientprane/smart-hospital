@@ -10,7 +10,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,8 +31,6 @@ public class PaymentService {
     public record ReconcileResult(int scanned, int timedOut) {}
 
     private record MockFee(String name, int amount, int insurance, int self, String examCode) {}
-    private record VisitRow(long visitOrderId, long appointmentId, String department, String doctor,
-                            LocalDate date, Period period) {}
     private record OrderRow(long id, long visitOrderId, int patientId, String idemKey, String status,
                             LocalDateTime timeoutAt) {}
 
@@ -43,13 +40,15 @@ public class PaymentService {
             new MockFee("胸部 X 线检查", 6000, 3600, 2400, "CXR")
     );
 
+    private final TodayVisits visits;
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
     private final ReportService reports;
 
-    public PaymentService(JdbcClient db, Clock clock, OperationLog log, ReportService reports) {
+    public PaymentService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, ReportService reports) {
         this.db = db;
+        this.visits = visits;
         this.clock = clock;
         this.log = log;
         this.reports = reports;
@@ -86,25 +85,23 @@ public class PaymentService {
         return FEES.size();
     }
 
-    /** 患者打开缴费页看到的当日账单；没有当日有效就诊单时返回 null（页面显示空态）。 */
+    @Transactional
+    public List<Bill> bills(int patientId) {
+        return visits.forPatient(patientId).stream().map(this::billFor).toList();
+    }
+
+    /** 兼容旧版单笔接口，默认返回最新就诊单。 */
+    @Transactional
     public Bill bill(int patientId) {
-        LocalDate today = LocalDate.now(clock);
-        var order = db.sql("""
-                SELECT vo.id AS visit_order_id, vo.appointment_id, p.name AS department, d.name AS doctor,
-                       a.visit_date, a.period
-                FROM visit_order vo
-                JOIN appointment a ON a.id = vo.appointment_id
-                JOIN department p ON p.id = a.department_id
-                JOIN doctor d ON d.id = a.doctor_id
-                WHERE a.patient_id = ? AND vo.status = 'BOOKED' AND a.visit_date = ?
-                  AND a.cancelled_at IS NULL
-                ORDER BY vo.id DESC
-                """).params(patientId, today).query((rs, row) -> new VisitRow(rs.getLong("visit_order_id"),
-                rs.getLong("appointment_id"), rs.getString("department"), rs.getString("doctor"),
-                rs.getObject("visit_date", LocalDate.class), Period.valueOf(rs.getString("period"))))
-                .list().stream().findFirst().orElse(null);
-        if (order == null) return null;
+        return visits.forPatient(patientId).stream().findFirst().map(this::billFor).orElse(null);
+    }
+
+    private Bill billFor(TodayVisits.Visit order) {
         ensureFees(order.visitOrderId());
+        return readBill(order);
+    }
+
+    private Bill readBill(TodayVisits.Visit order) {
         var items = db.sql("""
                 SELECT id, item_name, amount_cents, insurance_cents, self_cents, status, exam_code
                 FROM payment_item WHERE visit_order_id = ? ORDER BY id
@@ -128,23 +125,10 @@ public class PaymentService {
     /** 创建待支付订单：同一就诊单重复创建返回原订单，不产生第二笔交易。 */
     @Transactional
     public Bill createOrder(int patientId, long visitOrderId) {
-        var visit = db.sql("""
-                SELECT vo.id AS visit_order_id, vo.appointment_id, p.name AS department, d.name AS doctor,
-                       a.visit_date, a.period
-                FROM visit_order vo
-                JOIN appointment a ON a.id = vo.appointment_id
-                JOIN department p ON p.id = a.department_id
-                JOIN doctor d ON d.id = a.doctor_id
-                WHERE vo.id = ? AND a.patient_id = ? AND vo.status = 'BOOKED' AND a.visit_date = ?
-                  AND a.cancelled_at IS NULL
-                """).params(visitOrderId, patientId, LocalDate.now(clock))
-                .query((rs, row) -> new VisitRow(rs.getLong("visit_order_id"), rs.getLong("appointment_id"),
-                        rs.getString("department"), rs.getString("doctor"),
-                        rs.getObject("visit_date", LocalDate.class), Period.valueOf(rs.getString("period"))))
-                .optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "当日就诊单不存在或已取消"));
+        var visit = visits.require(patientId, visitOrderId);
         ensureFees(visitOrderId);
         var existing = currentOrder(visitOrderId);
-        if (existing != null) return bill(patientId);
+        if (existing != null) return readBill(visit);
         var totals = db.sql("""
                 SELECT COALESCE(SUM(amount_cents), 0) AS total, COALESCE(SUM(insurance_cents), 0) AS insurance,
                        COALESCE(SUM(self_cents), 0) AS self
@@ -159,7 +143,7 @@ public class PaymentService {
                 """).params(visitOrderId, patientId, idem, totals[0], totals[1], totals[2]).update();
         log.record("patient", patientId, "payment_order", visitOrderId, "CREATE_ORDER", "PENDING", "无",
                 "费用合计 " + totals[0] + " 分（医保 " + totals[1] + " / 自费 " + totals[2] + "）；幂等键 " + idem);
-        return bill(patientId);
+        return readBill(visit);
     }
 
     /** 模拟支付发起：SUCCESS/FAIL 立即以服务端回调入账；TIMEOUT 只标记超时，等待定时任务核对，不产生成功记录。 */

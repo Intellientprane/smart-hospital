@@ -97,7 +97,8 @@
 
 .seg-tabs { display: flex; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
 .seg-tabs button { padding: 9px 18px; border: 1px solid var(--line); background: #fff; color: var(--muted); font-weight: 600; }
-.seg-tabs button[aria-selected="true"] { color: #fff; background: var(--jade); border-color: transparent; }
+.seg-tabs button[aria-selected="true"], .visit-picker button[aria-pressed="true"] { color: #fff; background: var(--jade); border-color: transparent; }
+.visit-picker button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
 
 .panel.manage-panel { padding: 22px 26px; margin-bottom: 16px; }
 .manage-panel h2 { margin-bottom: 14px; }

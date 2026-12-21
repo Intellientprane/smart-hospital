@@ -45,6 +45,14 @@ class Day4ApiTest {
         mvc.perform(get("/api/payments/bill").session(patient).header("X-Demo-Account", "patient1"))
                 .andExpect(status().isOk());
         var staff = login("staff21");
+        var other = login("patient2");
+        for (String path : new String[]{"/api/payments/bills", "/api/queue/visits"}) {
+            mvc.perform(get(path).session(patient)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].visitOrderId").value((int) todayVisit()));
+            mvc.perform(get(path).session(other)).andExpect(jsonPath("$", hasSize(0)));
+            mvc.perform(get(path).session(staff)).andExpect(status().isForbidden());
+        }
         mvc.perform(get("/api/payments/bill").session(staff).header("X-Demo-Account", "staff21"))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/staff/queue").session(staff).header("X-Demo-Account", "staff21"))
