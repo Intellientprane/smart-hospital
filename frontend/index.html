@@ -11,6 +11,8 @@
   <script defer src="/webjars/vue/3.5.13/dist/vue.global.prod.js"></script>
   <link rel="stylesheet" href="/portal.css">
   <script defer src="/portal.js"></script>
+  <link rel="stylesheet" href="/phase.css">
+  <script defer src="/phase.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -32,8 +34,8 @@
       </strong>
       <span v-if="user && demoDateAdvanced" class="demo-pill" role="status" :title="'演示业务日期 ' + businessDate + '（真实日期 ' + realDate + '）'">演示日期 {{ businessDate }}</span>
       <nav v-if="bookingPage" :class="{ history }" aria-label="门诊服务">
-        <button :aria-pressed="!history" @click="changeView(false)"><ui-icon name="calendar"></ui-icon>预约挂号</button>
-        <button :aria-pressed="history" @click="changeView(true)"><ui-icon name="list"></ui-icon>我的预约</button>
+        <button :disabled="!canVisit('booking')" :aria-pressed="!history" @click="changeView(false)"><ui-icon name="calendar"></ui-icon>预约挂号</button>
+        <button :disabled="!canVisit('history')" :aria-pressed="history" @click="changeView(true)"><ui-icon name="list"></ui-icon>我的预约</button>
       </nav>
       <div class="theme-picker" @keydown.esc="closeThemes"
            @focusout="!$event.currentTarget.contains($event.relatedTarget) && (themeOpen = false)">
@@ -65,6 +67,10 @@
       </template>
     </div>
   </header>
+  <div v-if="proxyId" class="proxy-banner" role="status">
+    {{ user.name }} 正在为 {{ patientName }} 代办
+    <button class="secondary" @click="navigate('home')">结束代办</button>
+  </div>
   <main>
     <div class="landscape" aria-hidden="true"></div>
     <div class="container">
@@ -90,17 +96,19 @@
       <template v-else-if="page === 'home'">
         <div class="hero welcome">
           <h1>{{ roles[user.role] }}首页</h1>
-          <p>{{ user.department }} {{ user.name }}，您好</p>
+          <p>{{ user.department }} {{ user.name }} · {{ scopeNames[policy?.scope] }}</p>
         </div>
+        <p v-if="!visibleMenus.length" class="panel empty">当前岗位已停用或未分配菜单，请联系管理员。</p>
         <div class="role-grid">
-          <button v-for="[title, description, icon, target] in services[user.role]" :key="title"
+          <button v-for="[title, description, icon, target] in visibleMenus" :key="title" :data-page="target"
                   class="panel service-item" :disabled="!target" @click="navigate(target)">
             <span class="service-symbol"><ui-icon :name="icon"></ui-icon></span>
-            <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+            <span><strong>{{ title }}<b class="unread" v-if="target==='messages' && unread">{{ unread }}</b><b class="unread" v-if="target==='follow' && dueCount">{{ dueCount }} 到期</b></strong><small>{{ description }}</small></span>
             <ui-icon v-if="target" name="next"></ui-icon><small v-else>待开放</small>
           </button>
         </div>
       </template>
+      <phase-panel v-else-if="extraPages.includes(page)" :key="user.key + page" :page="page"></phase-panel>
       <template v-else-if="page === 'triage'">
         <div class="hero welcome">
           <h1>智能导诊</h1>
@@ -182,7 +190,7 @@
           <div class="record-side">
             <span class="status" :class="{ muted: item.cancelled || (!item.canCancel && !item.suspended), warn: item.suspended }">{{ recordStatus(item) }}</span>
             <div class="record-actions">
-              <button v-if="item.canReschedule" class="secondary" :disabled="saving" @click="openReschedule(item)">改约</button>
+              <button v-if="item.canReschedule && !proxyId" class="secondary" :disabled="saving" @click="openReschedule(item)">改约</button>
               <button v-if="item.canCancel" class="secondary" :disabled="saving" @click="confirmAction(item)">{{ item.suspended ? '退号' : '取消预约' }}</button>
             </div>
           </div>
@@ -496,8 +504,8 @@
               <button class="primary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('SUCCESS')">模拟支付成功</button>
               <button class="secondary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('FAIL')">模拟支付失败</button>
               <button class="secondary" :disabled="payBusy || bill.orderStatus === 'PAID'" @click="simulatePay('TIMEOUT')">模拟支付超时</button>
-              <button class="secondary" :disabled="payBusy" @click="sendCallback('SUCCESS')">重复发送成功通知</button>
-              <button class="secondary" :disabled="payBusy" @click="reconcilePay">运行超时核对</button>
+              <button v-if="!proxyId" class="secondary" :disabled="payBusy" @click="sendCallback('SUCCESS')">重复发送成功通知</button>
+              <button v-if="!proxyId" class="secondary" :disabled="payBusy" @click="reconcilePay">运行超时核对</button>
             </div>
             <p v-if="paymentMode === 'timeout'" class="dialog-hint">超时订单保留待支付状态；点击“运行超时核对”确认结果，不会产生成功记录。</p>
           </section>
@@ -564,6 +572,7 @@
             <small v-if="staffQueue">上次更新 {{ lastUpdateText(staffQueue.lastUpdate) }}</small></div>
           <div class="form-actions">
             <button class="secondary" :disabled="sourceBusy || saving" @click="toggleSource">{{ staffQueue?.sourceAvailable === false ? '恢复数据源' : '模拟数据源中断' }}</button>
+            <button class="secondary" @click="openScreen">候诊大屏</button>
             <button class="primary" :disabled="saving || sourceBusy || staffQueue?.sourceAvailable === false" @click="staffQueueAction('call')">叫下一号</button>
             <button class="secondary" :disabled="staffQueueBusy" @click="loadStaffQueue">刷新</button>
           </div>
@@ -780,6 +789,21 @@
       </template>
     </div>
   </main>
+  <dialog ref="board" class="board" aria-label="候诊大屏" @close="stopScreen">
+    <h2>候诊大屏 · {{ user?.department }} {{ user?.name }}</h2>
+    <p v-if="error || !staffQueue?.sourceAvailable">排队信息暂不可用</p>
+    <template v-else>
+      <div v-for="t in staffQueue.tickets.filter(t=>['CALLED','SKIPPED'].includes(t.status))" :key="t.id">
+        {{ periodName(t.period) }} {{ t.ticketNo }} 号 · {{ t.status==='CALLED' ? '请到诊室就诊' : '已过号，请联系分诊台' }}
+      </div>
+      <p>候诊 {{ staffQueue.waiting }} 人 · {{ lastUpdateText(staffQueue.lastUpdate) }}</p>
+    </template>
+    <button class="secondary" @click="$refs.board.close()">关闭大屏</button>
+  </dialog>
+  <dialog ref="settings" aria-label="适老化与家属代办" class="settings" @close="settingsOpen=false">
+    <phase-panel v-if="user?.role==='patient' && settingsOpen" page="family"></phase-panel>
+    <button class="secondary" @click="$refs.settings.close()">完成</button>
+  </dialog>
   <dialog ref="manual" class="instructions" aria-labelledby="manual-title">
     <h2 id="manual-title">人工导诊</h2>
     <p>请前往门诊楼一层大厅导诊台，向工作人员说明不适部位和持续时间。</p>

@@ -75,8 +75,10 @@ public class ReportService {
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
+    private final Inbox inbox;
 
-    public ReportService(JdbcClient db, Clock clock, OperationLog log) {
+    public ReportService(JdbcClient db, Clock clock, OperationLog log, Inbox inbox) {
+        this.inbox = inbox;
         this.db = db;
         this.clock = clock;
         this.log = log;
@@ -90,9 +92,15 @@ public class ReportService {
     }
 
     public PatientReport patientReport(int patientId, long reportId) {
-        return query("WHERE r.id = ? AND r.patient_id = ?", reportId, patientId).stream().findFirst()
+        var detail = query("WHERE r.id = ? AND r.patient_id = ?", reportId, patientId).stream().findFirst()
                 .map(this::toPatient)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "报告不存在"));
+        if ("PUBLISHED".equals(detail.status())) viewed(patientId, reportId);
+        return detail;
+    }
+
+    private void viewed(int patientId, long reportId) {
+        log.record("patient", patientId, "exam_report", reportId, "VIEW", "READ", "已发布", "已查阅");
     }
 
     public Comparison compare(int patientId, Long leftId, Long rightId) {
@@ -108,6 +116,8 @@ public class ReportService {
         }
         PatientReport left = toPatient(leftRow);
         PatientReport right = toPatient(rightRow);
+        viewed(patientId, leftId);
+        viewed(patientId, rightId);
         if (left.reportDate() != null && right.reportDate() != null
                 && left.reportDate().isAfter(right.reportDate())) {
             PatientReport swap = left;
@@ -197,6 +207,7 @@ public class ReportService {
         if (changed == 0) throw new ResponseStatusException(CONFLICT, "报告状态已变化，请刷新后重试");
         insertReview(reportId, staffId, staffName(staffId), "通过", text,
                 "PENDING_REVIEW", "PUBLISHED", now);
+        inbox.send(row.patientId(), "REPORT", reportId);
         log.record("staff", staffId, "exam_report", reportId, "APPROVE", "PUBLISHED",
                 "PENDING_REVIEW", text.isEmpty() ? "审核通过并发布" : "审核通过并发布；意见：" + text);
         return staffQueue(staffId);

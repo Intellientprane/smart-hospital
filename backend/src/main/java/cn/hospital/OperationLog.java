@@ -2,6 +2,8 @@ package cn.hospital;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -22,11 +24,17 @@ public class OperationLog {
 
     public void record(String role, int actorId, String type, long objectId, String action, String result,
                        String before, String after) {
+        Integer subject = null;
+        if ("patient".equals(role) && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
+                && attrs.getRequest().getAttribute("delegate") instanceof Integer helper) {
+            subject = actorId;
+            actorId = helper;
+        }
         db.sql("""
                 INSERT INTO operation_log(actor_role, actor_id, object_type, object_id, action, result, operated_at,
-                                          before_value, after_value)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """).params(role, actorId, type, objectId, action, result, LocalDateTime.now(clock), before, after)
+                                          before_value, after_value, subject_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """).params(role, actorId, type, objectId, action, result, LocalDateTime.now(clock), before, after, subject)
                 .update();
     }
 }

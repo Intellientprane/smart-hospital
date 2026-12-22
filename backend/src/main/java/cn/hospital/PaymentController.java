@@ -24,7 +24,7 @@ public class PaymentController {
     }
 
     private int patient(HttpServletRequest request) {
-        return SessionController.require(request, "patient").id();
+        return SessionController.patientId(request);
     }
 
     @GetMapping("/bills")

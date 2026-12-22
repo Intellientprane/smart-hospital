@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
  * 并在报告表为空时写入第 5 天审核/查询样例。各步只在缺失时写入，重启不覆盖管理员修改。
  */
 @Component
+@org.springframework.core.annotation.Order(0)
 public class DataInitializer implements ApplicationRunner {
     private final DemoDateService demoDates;
     private final ScheduleService schedules;

@@ -32,6 +32,7 @@ async function request(path, options = {}) {
 }
 
 const app = createApp({
+  mixins: [phaseMixin],
   data() {
     return {
       themes, theme: initialTheme(), themeOpen: false,
@@ -41,7 +42,7 @@ const app = createApp({
   },
   computed: {
     patientName() {
-      return this.user?.name
+      return this.proxyId ? this.accounts.find(a=>a.role==='patient' && a.id===this.proxyId)?.name : this.user?.name
     },
     bookingPage() {
       return this.page === 'booking' || this.history
@@ -131,6 +132,11 @@ const app = createApp({
         Object.assign(this, visitState())
         this.accounts = data?.accounts || this.accounts
         this.user = data?.current || null
+        this.policy = data?.policy || null
+        this.proxyId = null
+        this.delegated = []
+        this.settingsOpen = false
+        this.refreshHome()
         this.businessDate = data?.businessDate || ''
         this.realDate = data?.realDate || ''
         this.demoDateAdvanced = !!data?.demoDateAdvanced
@@ -143,7 +149,8 @@ const app = createApp({
       }
     },
     authHeaders(extra = {}) {
-      return { 'X-Demo-Account': this.user?.key || '', ...extra }
+      const acting = this.proxyId ? { 'X-Act-For': String(this.proxyId) } : {}
+      return { 'X-Demo-Account': this.user?.key || '', ...acting, ...extra }
     },
     jsonHeaders() {
       return this.authHeaders({ 'Content-Type': 'application/json' })
@@ -155,6 +162,20 @@ const app = createApp({
       return error instanceof TypeError ? '连接中断，请检查本机服务后重试。' : (error?.message || fallback)
     },
     navigate(page, department = null) {
+      if (page !== 'home' && !this.canVisit(page)) return alert('当前岗位或授权范围未开放该功能。')
+      if (page === 'family') {
+        this.settingsOpen = true
+        this.$refs.settings.showModal()
+        return
+      }
+      if (this.proxyId && page==='home') {
+        this.proxyId = null
+        this.delegated = []
+        this.records = []
+        this.bills = []
+        this.selectedVisitId = null
+      }
+      if (page === 'home') this.refreshHome()
       this.version++
       this.page = page
       this.history = page === 'history'
@@ -330,6 +351,7 @@ const app = createApp({
       return item.canReschedule ? '已预约' : '已到就诊日'
     },
     changeView(history) {
+      if (!this.canVisit(history ? 'history' : 'booking')) return alert('当前权限不包含此功能')
       this.page = history ? 'history' : 'booking'
       this.history = history
       this.query = ''
@@ -401,6 +423,10 @@ const app = createApp({
           this.history = true
           this.page = 'history'
           this.notice = '预约成功，请按预约时段到院就诊。'
+          if (!this.canVisit('history')) {
+            this.page = 'booking'
+            this.history = false
+          }
         }
       } catch (error) {
         failure = error instanceof TypeError ? '连接中断，请查看我的预约确认结果。' : error.message
@@ -905,6 +931,7 @@ const app = createApp({
     },
     async simulatePay(outcome) {
       if (this.payBusy || !this.bill?.orderId) return
+      if ((this.proxyId || this.large) && !confirm('确认为' + this.patientName + '办理缴费 ' + this.money(this.bill.self) + '？')) return
       this.payBusy = true
       this.payNotice = this.payError = ''
       const version = this.version
@@ -1265,4 +1292,5 @@ app.component('portrait', {
   template: `<svg class="avatar" viewBox="0 0 100 100" aria-hidden="true"><use :href="$root.assetPrefix + 'portraits.svg#' + style"/></svg>`
 })
 
+app.component('phase-panel', PhasePanel)
 app.mount('#app')

@@ -17,24 +17,27 @@ import static org.springframework.http.HttpStatus.*;
 public class SessionController {
     public record Account(String key, String role, int id, String name, String department) {}
     record State(List<Account> accounts, Account current, String businessDate, boolean demoDateAdvanced,
-                 String realDate) {}
+                 String realDate, AccessPolicy.Policy policy) {}
     record Login(String key) {}
 
     private static final String ATTRIBUTE = "demoAccount";
     private final JdbcClient db;
     private final DemoClock clock;
 
-    SessionController(JdbcClient db, DemoClock clock) {
+    private final AccessPolicy access;
+
+    SessionController(JdbcClient db, DemoClock clock, AccessPolicy access) {
+        this.access = access;
         this.db = db;
         this.clock = clock;
     }
 
     private State stateOf(Account current) {
         return new State(accounts(), current, LocalDate.now(clock).toString(), clock.offsetDays() != 0,
-                clock.realToday().toString());
+                clock.realToday().toString(), current == null ? null : access.get(current));
     }
 
-    private List<Account> accounts() {
+    List<Account> accounts() {
         var accounts = new ArrayList<Account>();
         accounts.add(new Account("patient1", "patient", 1, "李明", null));
         accounts.add(new Account("patient2", "patient", 2, "王悦", null));
@@ -67,9 +70,18 @@ public class SessionController {
         session.invalidate();
     }
 
-    public static Account require(HttpServletRequest request, String role) {
+    static Account current(HttpServletRequest request) {
         var session = request.getSession(false);
-        var current = session == null ? null : (Account) session.getAttribute(ATTRIBUTE);
+        return session == null ? null : (Account) session.getAttribute(ATTRIBUTE);
+    }
+
+    static int patientId(HttpServletRequest request) {
+        int actor = require(request, "patient").id();
+        return request.getAttribute("subject") instanceof Integer subject ? subject : actor;
+    }
+
+    public static Account require(HttpServletRequest request, String role) {
+        var current = current(request);
         // 其他标签页可能已换人，旧页面不能替新身份提交预约。
         String expected = request.getHeader("X-Demo-Account");
         if (current == null || (expected != null && !current.key().equals(expected))) {

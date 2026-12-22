@@ -36,8 +36,10 @@ public class QueueService {
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
+    private final Inbox inbox;
 
-    public QueueService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log) {
+    public QueueService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, Inbox inbox) {
+        this.inbox = inbox;
         this.db = db;
         this.visits = visits;
         this.clock = clock;
@@ -168,6 +170,7 @@ public class QueueService {
         if (!"CALLED".equals(t.status())) throw new ResponseStatusException(CONFLICT, "只有已叫号的患者可以登记未到");
         int count = t.noShowCount() + 1;
         String status = count >= NO_SHOW_LIMIT ? "SKIPPED" : "WAITING";
+        if ("SKIPPED".equals(status)) inbox.skipped(t.visitOrderId());
         db.sql("UPDATE queue_ticket SET no_show_count = ?, status = ?, updated_at = ? WHERE id = ?")
                 .params(count, status, LocalDateTime.now(clock), ticketId).update();
         log.record("staff", staffId, "queue_ticket", t.visitOrderId(),

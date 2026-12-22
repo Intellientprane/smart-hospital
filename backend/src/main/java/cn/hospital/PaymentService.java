@@ -44,9 +44,11 @@ public class PaymentService {
     private final JdbcClient db;
     private final Clock clock;
     private final OperationLog log;
+    private final Inbox inbox;
     private final ReportService reports;
 
-    public PaymentService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, ReportService reports) {
+    public PaymentService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, ReportService reports, Inbox inbox) {
+        this.inbox = inbox;
         this.db = db;
         this.visits = visits;
         this.clock = clock;
@@ -220,6 +222,7 @@ public class PaymentService {
             }
             // 第 6 天：检查已缴费入队后，为同一就诊单生成/补录待审核报告，供同科另一位医护审核发布。
             reports.onExamsPaid(fresh.visitOrderId());
+            inbox.send(patientId, "PAY", orderId);
             after = "PAID；检查入队 " + enqueued + " 项";
         } else {
             String dbStatus = "FAIL".equals(result) ? "FAILED" : result;

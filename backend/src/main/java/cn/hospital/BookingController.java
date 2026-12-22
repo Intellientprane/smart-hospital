@@ -30,19 +30,19 @@ public class BookingController {
 
     @GetMapping("/appointments")
     List<BookingService.Appointment> appointments(HttpServletRequest request) {
-        return service.appointments(SessionController.require(request, "patient").id());
+        return service.appointments(SessionController.patientId(request));
     }
 
     @PostMapping("/appointments")
     @ResponseStatus(HttpStatus.CREATED)
     void book(@RequestBody BookingService.Booking booking, HttpServletRequest request) {
-        service.book(SessionController.require(request, "patient").id(), booking);
+        service.book(SessionController.patientId(request), booking);
     }
 
     @DeleteMapping("/appointments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancel(@PathVariable long id, HttpServletRequest request) {
-        service.cancel(SessionController.require(request, "patient").id(), id);
+        service.cancel(SessionController.patientId(request), id);
     }
 
     @PostMapping("/appointments/{id}/reschedule")
