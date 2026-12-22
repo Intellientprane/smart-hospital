@@ -5,7 +5,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-import java.time.Clock;
+import java.awt.Desktop;
+import java.io.IOException;
+import java.net.URI;
 import java.time.ZoneId;
 
 @SpringBootApplication
@@ -16,7 +18,19 @@ public class HospitalApplication {
         if (System.getProperty("os.name").startsWith("Windows")) {
             System.getProperties().putIfAbsent("jdk.net.unixdomain.tmpdir", ".");
         }
-        SpringApplication.run(HospitalApplication.class, args);
+        var context = SpringApplication.run(HospitalApplication.class, args);
+        if (Boolean.getBoolean("hospital.openBrowser")) {
+            String port = context.getEnvironment().getProperty("local.server.port", "8080");
+            URI home = URI.create("http://127.0.0.1:" + port + "/");
+            System.out.println("Open " + home + " in your browser. Keep this window open.");
+            try {
+                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                    Desktop.getDesktop().browse(home);
+                }
+            } catch (IOException | RuntimeException failure) {
+                System.err.println("Could not open the browser automatically. Visit " + home);
+            }
+        }
     }
 
     @Bean

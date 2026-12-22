@@ -1293,4 +1293,9 @@ app.component('portrait', {
 })
 
 app.component('phase-panel', PhasePanel)
-app.mount('#app')
+const mainStyles = document.querySelectorAll('link[rel="stylesheet"]:not([data-theme])')
+if (location.protocol !== 'file:' && [...mainStyles].every(link => link.sheet?.cssRules.length)) {
+  app.mount('#app')
+  document.getElementById('app').hidden = false
+  document.getElementById('boot').remove()
+}

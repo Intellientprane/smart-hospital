@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>智慧医院 · 门诊服务</title>
+  <style>
+    /* 即使外部资源未加载，也不显示未编译的 Vue 模板。 */
+    #app[v-cloak], #app[hidden], #boot[hidden], #boot [hidden] { display: none !important; }
+    #boot { max-width: 30rem; margin: 12vh auto; padding: 28px; color: #15354a;
+      font: 17px/1.7 "Microsoft YaHei", sans-serif; background: #f0faf7; border-radius: 20px; }
+    #boot a { display: inline-block; color: #046b63; padding: 10px 12px 10px 0; }
+    #boot p { margin: 12px 0; }
+  </style>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <link data-theme="sketch" rel="stylesheet" href="/sketch.css" media="not all">
@@ -16,11 +24,43 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-<div id="app" v-cloak :data-skin="theme">
+<section id="boot" role="status">
+  <strong>智慧医院 · 门诊服务</strong>
+  <p id="boot-loading">正在加载登录页…</p>
+  <div id="boot-help" hidden>
+    <p id="boot-message">页面资源加载失败，请保持启动窗口运行，再重新加载。</p>
+    <p>首次使用请完整解压，双击「离线演示」里的 demo.cmd。源码开发请在项目根目录运行 start.cmd build。</p>
+    <a href="http://127.0.0.1:8080/">打开本机登录页</a>
+    <a id="boot-retry" href="">重新加载</a>
+  </div>
+  <noscript>请在系统浏览器中启用 JavaScript 后访问 http://127.0.0.1:8080/ 。</noscript>
+</section>
+<script>
+  (() => {
+    const local = location.protocol === 'file:'
+    const help = () => {
+      if (!document.getElementById('boot')) return
+      document.getElementById('boot-loading').hidden = true
+      document.getElementById('boot-help').hidden = false
+    }
+    if (local) {
+      help()
+      document.getElementById('boot-message').textContent = '当前打开的是源码文件。请先启动本机服务，再打开登录页。'
+      document.getElementById('boot-retry').hidden = true
+      const check = new Image()
+      check.onload = () => location.replace('http://127.0.0.1:8080/')
+      check.src = 'http://127.0.0.1:8080/campus.svg'
+    } else {
+      document.addEventListener('DOMContentLoaded', help, { once: true })
+      setTimeout(help, 10000)
+    }
+  })()
+</script>
+<div id="app" v-cloak hidden>
   <header>
     <div class="container bar">
       <strong class="brand">
-        <svg viewBox="0 0 48 48" aria-hidden="true">
+        <svg width="42" viewBox="0 0 48 48" aria-hidden="true">
           <defs>
             <linearGradient id="jade" x2=".85" y2="1">
               <stop stop-color="#23d9b2"/><stop offset="1" stop-color="#008b88"/>
