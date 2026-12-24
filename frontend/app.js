@@ -4,6 +4,19 @@ const themes = [
   { id: 'sketch', name: '手绘版' },
   { id: 'simple', name: '简约版' }
 ]
+const entryKey = 'hospital.entry'
+
+// 新标签页可能复制打开方的 sessionStorage，仅刷新时才恢复选择阶段。
+function initialEntry() {
+  try {
+    const navigation = performance.getEntriesByType('navigation')[0]
+    if (navigation?.type === 'reload' && sessionStorage.getItem(entryKey) === 'accounts') return 'accounts'
+  } catch {
+    // 存储不可用时仍可在当前页面完成演示。
+  }
+  return 'welcome'
+}
+
 const themeKey = 'hospital.theme'
 
 function initialTheme() {
@@ -35,12 +48,15 @@ const app = createApp({
   mixins: [phaseMixin],
   data() {
     return {
-      themes, theme: initialTheme(), themeOpen: false,
+      themes, theme: initialTheme(), themeOpen: false, entryView: 'pending',
       roles, services, accounts: [], user: null, connecting: false, loginKey: undefined, sessionError: '',
       version: 0, ...visitState()
     }
   },
   computed: {
+    welcoming() {
+      return !this.user && this.entryView === 'welcome'
+    },
     patientName() {
       return this.proxyId ? this.accounts.find(a=>a.role==='patient' && a.id===this.proxyId)?.name : this.user?.name
     },
@@ -129,6 +145,24 @@ const app = createApp({
     }
   },
   methods: {
+    setEntry(view) {
+      this.entryView = view
+      try {
+        if (view === 'accounts') sessionStorage.setItem(entryKey, view)
+        else sessionStorage.removeItem(entryKey)
+      } catch {
+        // 不依赖浏览器存储完成视图切换。
+      }
+    },
+    async changeEntry(view) {
+      if (this.connecting || this.user) return
+      this.sessionError = ''
+      this.setEntry(view)
+      await this.$nextTick()
+      window.scrollTo(0, 0)
+      const target = view === 'accounts' ? this.$refs.accountsTitle : this.$refs.startDemo
+      target?.focus({ preventScroll: true })
+    },
     async session(key) {
       if (this.connecting) return
       this.loginKey = key
@@ -146,6 +180,7 @@ const app = createApp({
         this.loginKey = undefined
         this.accounts = data?.accounts || this.accounts
         this.user = data?.current || null
+        this.setEntry(this.user || logout ? 'welcome' : initialEntry())
         this.policy = data?.policy || null
         this.proxyId = null
         this.delegated = []

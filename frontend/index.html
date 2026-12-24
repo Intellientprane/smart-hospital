@@ -21,13 +21,14 @@
   <script defer src="/portal.js"></script>
   <link rel="stylesheet" href="/phase.css">
   <link rel="stylesheet" href="/navigation.css">
+  <link rel="stylesheet" href="/welcome.css">
   <script defer src="/phase.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
 <section id="boot" role="status">
   <strong>智慧医院 · 门诊服务</strong>
-  <p id="boot-loading">正在加载登录页…</p>
+  <p id="boot-loading">正在加载智慧医院…</p>
   <div id="boot-help" hidden>
     <p id="boot-message">页面资源加载失败，请保持启动窗口运行，再重新加载。</p>
     <p>首次使用请完整解压，双击「离线演示」里的 demo.cmd。源码开发请在项目根目录运行 start.cmd build。</p>
@@ -112,20 +113,46 @@
     {{ user.name }} 正在为 {{ patientName }} 代办
     <button class="secondary" @click="navigate('home')">结束代办</button>
   </div>
-  <main :class="{ 'start-page': !user, 'function-page': user && page !== 'home' }">
-    <div class="landscape" aria-hidden="true"></div>
+  <main :class="{ 'welcome-page': welcoming, 'start-page': !user && entryView === 'accounts',
+                  'function-page': user && page !== 'home' }">
+    <div v-if="user || entryView === 'accounts'" class="landscape" aria-hidden="true"></div>
     <div class="container">
       <button v-if="user && page !== 'home'" ref="back" type="button" class="page-back" @click="goBack">← 返回</button>
       <div class="error" v-if="sessionError" role="alert">
         {{ sessionError }}<button :disabled="connecting" @click="session(loginKey)">重试</button>
       </div>
-      <template v-if="!user">
+      <template v-if="!user && entryView === 'pending'">
+        <p v-if="connecting" class="empty" role="status">正在确认登录状态…</p>
+      </template>
+      <section v-else-if="welcoming" class="welcome-content" aria-labelledby="welcome-title">
+        <div class="welcome-copy">
+          <span class="welcome-kicker">门诊全流程模拟演示</span>
+          <h1 id="welcome-title">智慧医院综合服务系统</h1>
+          <p>从智能导诊、预约挂号到缴费、候诊与报告查询，用一个模拟入口体验患者、医护、管理员三类角色的协同流程。</p>
+        </div>
+        <div class="welcome-overview">
+          <div class="welcome-campus" aria-hidden="true"></div>
+          <ul aria-label="服务概览">
+            <li><ui-icon name="calendar"></ui-icon>患者服务</li>
+            <li><ui-icon name="list"></ui-icon>医护工作台</li>
+            <li><ui-icon name="grid"></ui-icon>系统管理</li>
+          </ul>
+        </div>
+        <div class="welcome-actions">
+          <button type="button" ref="startDemo" class="primary" @click="changeEntry('accounts')">
+            开始体验<ui-icon name="next"></ui-icon>
+          </button>
+          <button type="button" ref="helpButton" class="secondary" @click="$refs.demoHelp.showModal()">
+            <ui-icon name="book"></ui-icon>查看演示说明
+          </button>
+        </div>
+      </section>
+      <template v-else-if="!user">
         <div class="start-intro">
           <span>门诊全流程模拟演示</span>
-          <h1>智慧医院综合服务系统</h1>
+          <h1 ref="accountsTitle" tabindex="-1">智慧医院综合服务系统</h1>
           <p>选择模拟账号，进入对应的角色首页。</p>
         </div>
-        <p v-if="connecting && !accounts.length" class="panel empty" role="status">正在读取模拟账号…</p>
         <div v-if="accounts.length" class="role-grid start-grid" :aria-busy="connecting">
           <section v-for="(title, role) in roles" :key="role" class="panel start-card" :data-role="role">
             <h2>
@@ -150,6 +177,7 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
           <span>仅供课程演示，全部为模拟数据。请勿录入真实个人信息。</span>
         </p>
+        <button type="button" class="welcome-link" :disabled="connecting" @click="changeEntry('welcome')">回到欢迎页</button>
       </template>
       <template v-else-if="page === 'home'">
         <div class="hero welcome">
@@ -882,7 +910,24 @@
     <p>课程演示地点，未接入真人咨询。</p>
     <button class="primary" @click="$refs.manual.close()">返回导诊</button>
   </dialog>
-  <dialog ref="switcher" class="role-list" aria-labelledby="switch-title">
+  <footer v-if="welcoming" class="welcome-note">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 11l2.5 2.5 4.5-5"/>
+    </svg>
+    <span>仅供课程演示，全部为模拟数据，请勿录入真实个人信息。</span>
+  </footer>
+  <dialog v-if="welcoming" ref="demoHelp" class="instructions demo-help" aria-labelledby="demo-help-title"
+          @close="$refs.helpButton?.focus({ preventScroll: true })">
+    <h2 id="demo-help-title">演示说明</h2>
+    <ol>
+      <li><strong>选择身份</strong><p>点击“开始体验”，选择一个模拟账号进入角色首页。</p></li>
+      <li><strong>体验对应功能</strong><p>患者可以体验导诊和挂号，医护可以查看排班，管理员可以配置号源。</p></li>
+      <li><strong>切换身份对比</strong><p>点击顶栏的“切换身份”，从另一个角色查看同一流程。点击“退出”回到欢迎页。</p></li>
+    </ol>
+    <p>仅供课程演示，全部为模拟数据，请勿录入真实个人信息。</p>
+    <button type="button" class="primary" autofocus @click="$refs.demoHelp.close()">关闭</button>
+  </dialog>
+  <dialog v-if="user" ref="switcher" class="role-list" aria-labelledby="switch-title">
     <h2 id="switch-title">切换身份</h2>
     <p v-if="sessionError" role="alert">{{ sessionError }}</p>
     <button v-for="a in accounts" :key="a.key" :data-account="a.key" :disabled="connecting || user?.key === a.key"
