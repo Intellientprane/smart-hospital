@@ -31,7 +31,7 @@
 .start-header .theme-toggle span, .start-header .brand svg { display: block; }
 .start-header .theme-options { right: 0; }
 .start-page { padding-bottom: 36px; }
-.start-intro { padding: 56px 8px 48px; }
+.start-intro { padding: 14px 0 36px var(--inset); }
 .start-intro > span {
   display: flex; align-items: center; gap: 10px;
   font-weight: 700; letter-spacing: .1em; color: var(--teal);
@@ -84,8 +84,9 @@
 [data-skin="simple"] :is(.enter,.page-back) { font-size: 1.15rem; }
 
 /* 一份返回控件覆盖所有路由，二期的标题也使用同一缩进。 */
-.function-page { --inset: 12px; padding-top: 20px; }
-.function-page .page-back { margin-left: var(--inset); min-height: var(--target); }
+.function-page, .start-page { --inset: 12px; padding-top: 20px; }
+.page-back { margin-left: var(--inset); min-height: var(--target); }
+.page-back:disabled { opacity: .6; cursor: wait; }
 [data-skin="jade"] .page-back { color: var(--teal); background: var(--surface); border-color: var(--line); }
 .function-page .container .hero {
   padding: 14px 0 32px var(--inset); height: auto; min-height: 0;
@@ -122,13 +123,13 @@
 }
 @media (max-width: 960px) {
   .start-grid { grid-template-columns: 1fr; }
-  .start-intro { padding-block: 36px; }
+  .start-intro { padding-bottom: 28px; }
   .start-intro p { max-width: 55%; }
-  .function-page { --inset: 4px; padding-top: 12px; }
+  .function-page, .start-page { --inset: 4px; padding-top: 12px; }
 }
 @media (max-width: 760px) {
   .start-header .brand svg { width: 30px; height: 30px; }
-  .start-intro { padding: 24px 4px; }
+  .start-intro { padding-block: 12px 20px; }
   .start-intro h1 { font-size: clamp(24px,6.8vw,32px); }
   .start-intro p { max-width: none; font-size: 1rem; }
   .start-page .landscape::after, [data-skin="sketch"] .start-page .landscape { display: none; }

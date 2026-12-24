@@ -50,6 +50,7 @@ const app = createApp({
     return {
       themes, theme: initialTheme(), themeOpen: false, entryView: 'pending',
       roles, services, accounts: [], user: null, connecting: false, loginKey: undefined, sessionError: '',
+      logoutView: 'welcome',
       version: 0, ...visitState()
     }
   },
@@ -163,8 +164,9 @@ const app = createApp({
       const target = view === 'accounts' ? this.$refs.accountsTitle : this.$refs.startDemo
       target?.focus({ preventScroll: true })
     },
-    async session(key) {
+    async session(key, logoutView = 'welcome') {
       if (this.connecting) return
+      this.logoutView = logoutView
       this.loginKey = key
       this.connecting = true
       this.sessionError = ''
@@ -180,7 +182,8 @@ const app = createApp({
         this.loginKey = undefined
         this.accounts = data?.accounts || this.accounts
         this.user = data?.current || null
-        this.setEntry(this.user || logout ? 'welcome' : initialEntry())
+        if (logout) this.setEntry(logoutView)
+        else this.setEntry(this.user ? 'welcome' : initialEntry())
         this.policy = data?.policy || null
         this.proxyId = null
         this.delegated = []
@@ -190,7 +193,9 @@ const app = createApp({
         this.realDate = data?.realDate || ''
         this.demoDateAdvanced = !!data?.demoDateAdvanced
         if (key !== undefined) this.channel?.postMessage('changed')
+        await this.$nextTick()
         window.scrollTo(0, 0)
+        if (logout) (this.$refs.accountsTitle || this.$refs.startDemo)?.focus({ preventScroll: true })
       } catch {
         this.sessionError = '无法确认身份，请检查本机服务后重试。'
       } finally {
@@ -217,6 +222,9 @@ const app = createApp({
         booking: this.bookingPage ? { department, date, query, doctorName, availableOnly } : null })
     },
     async goBack() {
+      if (!this.user) return this.changeEntry('welcome')
+      // 返回身份选择时同步结束服务端会话，避免刷新后又回到角色首页。
+      if (this.page === 'home') return this.session(null, 'accounts')
       const source = this.trail.pop()
       if (!source || !this.canVisit(source.page)) return this.navigate('home')
       if (this.page === 'report' && this.reportDetail) {
@@ -1363,6 +1371,16 @@ const app = createApp({
 app.component('ui-icon', {
   props: ['name'],
   template: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use :href="$root.assetPrefix + 'icons.svg#' + name"/></svg>`
+})
+
+app.component('role-icon', {
+  props: ['kind'],
+  template: `
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <g v-if="kind === 'patient'"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></g>
+      <g v-else-if="kind === 'staff'"><path d="M6 3H4v5a5 5 0 0 0 10 0V3h-2M9 13v2a5 5 0 0 0 10 0v-2"/><circle cx="19" cy="11" r="2"/></g>
+      <path v-else d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 11l2.5 2.5 4.5-5"/>
+    </svg>`
 })
 
 app.component('portrait', {

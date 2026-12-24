@@ -114,33 +114,43 @@
     <button class="secondary" @click="navigate('home')">结束代办</button>
   </div>
   <main :class="{ 'welcome-page': welcoming, 'start-page': !user && entryView === 'accounts',
-                  'function-page': user && page !== 'home' }">
+                  'function-page': !!user }">
     <div v-if="user || entryView === 'accounts'" class="landscape" aria-hidden="true"></div>
     <div class="container">
-      <button v-if="user && page !== 'home'" ref="back" type="button" class="page-back" @click="goBack">← 返回</button>
+      <button v-if="user || entryView === 'accounts'" ref="back" type="button" class="page-back"
+              :disabled="connecting" :title="!user ? '返回欢迎页' : page === 'home' ? '结束当前登录并返回身份选择' : '返回上一级'"
+              @click="goBack">← 返回</button>
       <div class="error" v-if="sessionError" role="alert">
-        {{ sessionError }}<button :disabled="connecting" @click="session(loginKey)">重试</button>
+        {{ sessionError }}<button :disabled="connecting" @click="session(loginKey, logoutView)">重试</button>
       </div>
       <template v-if="!user && entryView === 'pending'">
         <p v-if="connecting" class="empty" role="status">正在确认登录状态…</p>
       </template>
       <section v-else-if="welcoming" class="welcome-content" aria-labelledby="welcome-title">
         <div class="welcome-copy">
-          <span class="welcome-kicker">门诊全流程模拟演示</span>
-          <h1 id="welcome-title">智慧医院综合服务系统</h1>
+          <span class="welcome-kicker">
+            <svg viewBox="0 0 42 24" aria-hidden="true"><path d="M1 13h10l4-7 6 15 6-18 4 10h10"/></svg>
+            门诊全流程模拟演示
+          </span>
+          <h1 id="welcome-title">智慧医院<span>综合服务系统</span></h1>
           <p>从智能导诊、预约挂号到缴费、候诊与报告查询，用一个模拟入口体验患者、医护、管理员三类角色的协同流程。</p>
         </div>
+        <div class="welcome-campus" aria-hidden="true"></div>
         <div class="welcome-overview">
-          <div class="welcome-campus" aria-hidden="true"></div>
           <ul aria-label="服务概览">
-            <li><ui-icon name="calendar"></ui-icon>患者服务</li>
-            <li><ui-icon name="list"></ui-icon>医护工作台</li>
-            <li><ui-icon name="grid"></ui-icon>系统管理</li>
+            <li v-for="(title, role) in roles" :key="role" :data-role="role">
+              <role-icon :kind="role"></role-icon>
+              <div>
+                <strong>{{ role === 'patient' ? '患者服务' : role === 'staff' ? '医护工作台' : '系统管理' }}</strong>
+                <small>{{ role === 'patient' ? '挂号、缴费与报告查询' : role === 'staff' ? '排班、叫号与报告审核' : '科室、号源与权限配置' }}</small>
+              </div>
+            </li>
           </ul>
         </div>
         <div class="welcome-actions">
           <button type="button" ref="startDemo" class="primary" @click="changeEntry('accounts')">
-            开始体验<ui-icon name="next"></ui-icon>
+            开始体验
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
           </button>
           <button type="button" ref="helpButton" class="secondary" @click="$refs.demoHelp.showModal()">
             <ui-icon name="book"></ui-icon>查看演示说明
@@ -156,11 +166,7 @@
         <div v-if="accounts.length" class="role-grid start-grid" :aria-busy="connecting">
           <section v-for="(title, role) in roles" :key="role" class="panel start-card" :data-role="role">
             <h2>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <g v-if="role === 'patient'"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></g>
-                <g v-else-if="role === 'staff'"><path d="M6 3H4v5a5 5 0 0 0 10 0V3h-2M9 13v2a5 5 0 0 0 10 0v-2"/><circle cx="19" cy="11" r="2"/></g>
-                <path v-else d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 11l2.5 2.5 4.5-5"/>
-              </svg>
+              <role-icon :kind="role"></role-icon>
               {{ title }}
               <small>{{ role === 'patient' ? '门诊服务' : role === 'staff' ? '诊疗工作台' : '系统管理' }}</small>
             </h2>
@@ -177,7 +183,6 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
           <span>仅供课程演示，全部为模拟数据。请勿录入真实个人信息。</span>
         </p>
-        <button type="button" class="welcome-link" :disabled="connecting" @click="changeEntry('welcome')">回到欢迎页</button>
       </template>
       <template v-else-if="page === 'home'">
         <div class="hero welcome">
