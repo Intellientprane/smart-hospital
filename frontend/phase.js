@@ -158,7 +158,7 @@ const PhasePanel = {
     if(this.page==='metrics') Object.assign(this.filters,{unit:'week',department:0})
     if(this.page==='ward') this.filters.number=''
     if(this.page==='audit') Object.assign(this.filters,{actor:'',action:'',target:''})
-    if(this.page!=='chart') this.load()
+    if(this.page!=='chart') this.initialLoad=this.load()
   },
   beforeUnmount(){this.pulse++},
   methods:{
@@ -197,7 +197,7 @@ const PhasePanel = {
     load(){
       if(this.busy)return
       this.data=null
-      this.run(()=>this.refresh())
+      return this.run(()=>this.refresh())
     },
     save(body,message,method='PUT',suffix=''){
       this.run(async()=>{

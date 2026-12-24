@@ -52,6 +52,7 @@ function recommend(input, departments) {
 
 function visitState() {
   return {
+    trail: [], reportFilters: {},
     page: 'home', history: false, symptom: '', suggestions: [], feedback: '',
     query: '', searching: false, directory: [], searchError: false, highlighted: -1,
     doctorName: '', availableOnly: false, directoryBusy: false,
