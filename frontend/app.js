@@ -4,6 +4,19 @@ const themes = [
   { id: 'sketch', name: '手绘版' },
   { id: 'simple', name: '简约版' }
 ]
+const entryKey = 'hospital.entry'
+
+// 新标签页可能复制打开方的 sessionStorage，仅刷新时才恢复选择阶段。
+function initialEntry() {
+  try {
+    const navigation = performance.getEntriesByType('navigation')[0]
+    if (navigation?.type === 'reload' && sessionStorage.getItem(entryKey) === 'accounts') return 'accounts'
+  } catch {
+    // 存储不可用时仍可在当前页面完成演示。
+  }
+  return 'welcome'
+}
+
 const themeKey = 'hospital.theme'
 
 function initialTheme() {
@@ -35,12 +48,16 @@ const app = createApp({
   mixins: [phaseMixin],
   data() {
     return {
-      themes, theme: initialTheme(), themeOpen: false,
-      roles, services, accounts: [], user: null, connecting: true, sessionError: '',
+      themes, theme: initialTheme(), themeOpen: false, entryView: 'pending',
+      roles, services, accounts: [], user: null, connecting: false, loginKey: undefined, sessionError: '',
+      logoutView: 'welcome',
       version: 0, ...visitState()
     }
   },
   computed: {
+    welcoming() {
+      return !this.user && this.entryView === 'welcome'
+    },
     patientName() {
       return this.proxyId ? this.accounts.find(a=>a.role==='patient' && a.id===this.proxyId)?.name : this.user?.name
     },
@@ -93,6 +110,17 @@ const app = createApp({
     queue() {
       return this.queues.find(q => q.visitOrderId === this.selectedVisitId) || this.queues[0]
     },
+    reportDepartments() {
+      return [...new Set(this.reports.map(r => r.department))]
+    },
+    filteredReports() {
+      const { keyword, department, date, status } = this.reportFilters
+      return this.reports.filter(r =>
+        (!keyword || r.examName.includes(keyword.trim())) &&
+        (!department || r.department === department) &&
+        (!date || r.reportDate === date) &&
+        (!status || (status === 'published') === (r.status === 'PUBLISHED')))
+    },
     publishedReports() {
       return this.reports.filter(report => report.status === 'PUBLISHED')
     }
@@ -118,7 +146,28 @@ const app = createApp({
     }
   },
   methods: {
-    async session(key) {
+    setEntry(view) {
+      this.entryView = view
+      try {
+        if (view === 'accounts') sessionStorage.setItem(entryKey, view)
+        else sessionStorage.removeItem(entryKey)
+      } catch {
+        // 不依赖浏览器存储完成视图切换。
+      }
+    },
+    async changeEntry(view) {
+      if (this.connecting || this.user) return
+      this.sessionError = ''
+      this.setEntry(view)
+      await this.$nextTick()
+      window.scrollTo(0, 0)
+      const target = view === 'accounts' ? this.$refs.accountsTitle : this.$refs.startDemo
+      target?.focus({ preventScroll: true })
+    },
+    async session(key, logoutView = 'welcome') {
+      if (this.connecting) return
+      this.logoutView = logoutView
+      this.loginKey = key
       this.connecting = true
       this.sessionError = ''
       try {
@@ -130,8 +179,11 @@ const app = createApp({
         this.version++
         document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())
         Object.assign(this, visitState())
+        this.loginKey = undefined
         this.accounts = data?.accounts || this.accounts
         this.user = data?.current || null
+        if (logout) this.setEntry(logoutView)
+        else this.setEntry(this.user ? 'welcome' : initialEntry())
         this.policy = data?.policy || null
         this.proxyId = null
         this.delegated = []
@@ -141,7 +193,9 @@ const app = createApp({
         this.realDate = data?.realDate || ''
         this.demoDateAdvanced = !!data?.demoDateAdvanced
         if (key !== undefined) this.channel?.postMessage('changed')
+        await this.$nextTick()
         window.scrollTo(0, 0)
+        if (logout) (this.$refs.accountsTitle || this.$refs.startDemo)?.focus({ preventScroll: true })
       } catch {
         this.sessionError = '无法确认身份，请检查本机服务后重试。'
       } finally {
@@ -161,13 +215,39 @@ const app = createApp({
     errorText(error, fallback) {
       return error instanceof TypeError ? '连接中断，请检查本机服务后重试。' : (error?.message || fallback)
     },
-    navigate(page, department = null) {
+    // 只记录跨页面入口。页内标签和原生对话框不经过这里。
+    rememberPage(trigger) {
+      const { page, department, date, query, doctorName, availableOnly, selectedVisitId } = this
+      this.trail.push({ page, scroll: window.scrollY, trigger, selectedVisitId,
+        booking: this.bookingPage ? { department, date, query, doctorName, availableOnly } : null })
+    },
+    async goBack() {
+      if (!this.user) return this.changeEntry('welcome')
+      // 返回身份选择时同步结束服务端会话，避免刷新后又回到角色首页。
+      if (this.page === 'home') return this.session(null, 'accounts')
+      const source = this.trail.pop()
+      if (!source || !this.canVisit(source.page)) return this.navigate('home')
+      if (this.page === 'report' && this.reportDetail) {
+        // 保留已挂载的列表和对比结果，避免二次请求重置选择。
+        this.reportDetail = null
+      } else {
+        await this.navigate(source.page, null, source)
+      }
+      await this.$nextTick()
+      if (this.page !== source.page) return
+      source.trigger?.focus({ preventScroll: true })
+      window.scrollTo(0, source.scroll)
+    },
+    async navigate(page, department = null, source = null) {
       if (page !== 'home' && !this.canVisit(page)) return alert('当前岗位或授权范围未开放该功能。')
       if (page === 'family') {
         this.settingsOpen = true
         this.$refs.settings.showModal()
         return
       }
+      if (page === 'home') this.trail = []
+      else if (source) this.selectedVisitId = source.selectedVisitId
+      else if (this.page !== 'home' && this.page !== page) this.rememberPage()
       if (this.proxyId && page==='home') {
         this.proxyId = null
         this.delegated = []
@@ -187,10 +267,12 @@ const app = createApp({
       this.rescheduleRecord = null
       this.rescheduleSlots = []
       this.rescheduleError = ''
+      window.scrollTo(0, 0)
       if (this.bookingPage) {
         this.department = department
         this.slots = []
-        this.reload()
+        if (source?.booking) Object.assign(this, source.booking)
+        await this.reload()
       } else if (page === 'triage') {
         if (!this.departments.length) this.reload()
       } else if (page === 'staff-schedule') {
@@ -215,17 +297,20 @@ const app = createApp({
         this.bills = []
         this.paymentMode = 'idle'
         this.payNotice = this.payError = ''
-        this.loadBill()
+        await this.loadBill()
       } else if (page === 'queue') {
         this.queues = []
         this.queueMode = 'idle'
         this.queueNotice = this.queueError = ''
-        this.loadQueue()
+        await this.loadQueue()
       } else if (page === 'staff-queue') {
         this.staffQueue = null
         this.loadStaffQueue()
       } else if (page === 'report') {
         this.reports = []
+        this.resetReportFilters()
+        this.compareBusy = false
+        this.reportDetailBusy = false
         this.reportDetail = null
         this.comparison = null
         this.compareLeft = this.compareRight = ''
@@ -239,8 +324,10 @@ const app = createApp({
       } else if (page === 'demo-date') {
         this.demoDate = null
         this.loadDemoDate()
+      } else if (source && page === 'messages') {
+        await this.$nextTick()
+        await this.$refs.phasePanel?.initialLoad
       }
-      window.scrollTo(0, 0)
     },
     triage() {
       this.suggestions = []
@@ -1105,6 +1192,9 @@ const app = createApp({
     flagText(flag) {
       return { HIGH: '偏高', LOW: '偏低', NORMAL: '正常' }[flag] || '—'
     },
+    resetReportFilters() {
+      this.reportFilters = { keyword: '', date: '', department: '', status: '' }
+    },
     async loadReports() {
       const version = ++this.version
       this.reportsBusy = true
@@ -1125,14 +1215,19 @@ const app = createApp({
         if (version === this.version) this.reportsBusy = false
       }
     },
-    async openReport(report) {
+    async openReport(report, trigger) {
       const version = this.version
       this.reportDetailBusy = true
       this.reportDetailError = ''
       this.reportDetail = null
       try {
         const detail = await request('/reports/' + report.id, { headers: this.authHeaders() })
-        if (version === this.version) this.reportDetail = detail
+        if (version !== this.version || !detail) return
+        this.rememberPage(trigger)
+        this.reportDetail = detail
+        await this.$nextTick()
+        window.scrollTo(0, 0)
+        this.$refs.back?.focus({ preventScroll: true })
       } catch (error) {
         if (version === this.version) this.reportDetailError = this.errorText(error, '读取报告详情失败，请稍后重试。')
       } finally {
@@ -1154,12 +1249,14 @@ const app = createApp({
         return
       }
       this.compareBusy = true
+      const version = this.version
       try {
-        this.comparison = await request('/reports/compare?left=' + left + '&right=' + right, { headers: this.authHeaders() })
+        const result = await request('/reports/compare?left=' + left + '&right=' + right, { headers: this.authHeaders() })
+        if (version === this.version) this.comparison = result
       } catch (error) {
-        this.compareError = this.errorText(error, '报告对比失败，请稍后重试。')
+        if (version === this.version) this.compareError = this.errorText(error, '报告对比失败，请稍后重试。')
       } finally {
-        this.compareBusy = false
+        if (version === this.version) this.compareBusy = false
       }
     },
     // ----- 第 5 天：医护审核与发布报告 -----
@@ -1274,6 +1371,16 @@ const app = createApp({
 app.component('ui-icon', {
   props: ['name'],
   template: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use :href="$root.assetPrefix + 'icons.svg#' + name"/></svg>`
+})
+
+app.component('role-icon', {
+  props: ['kind'],
+  template: `
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <g v-if="kind === 'patient'"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></g>
+      <g v-else-if="kind === 'staff'"><path d="M6 3H4v5a5 5 0 0 0 10 0V3h-2M9 13v2a5 5 0 0 0 10 0v-2"/><circle cx="19" cy="11" r="2"/></g>
+      <path v-else d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 11l2.5 2.5 4.5-5"/>
+    </svg>`
 })
 
 app.component('portrait', {

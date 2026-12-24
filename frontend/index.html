@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>智慧医院 · 门诊服务</title>
+  <title>智慧医院综合服务系统</title>
   <style>
     /* 即使外部资源未加载，也不显示未编译的 Vue 模板。 */
     #app[v-cloak], #app[hidden], #boot[hidden], #boot [hidden] { display: none !important; }
@@ -20,13 +20,15 @@
   <link rel="stylesheet" href="/portal.css">
   <script defer src="/portal.js"></script>
   <link rel="stylesheet" href="/phase.css">
+  <link rel="stylesheet" href="/navigation.css">
+  <link rel="stylesheet" href="/welcome.css">
   <script defer src="/phase.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
 <section id="boot" role="status">
   <strong>智慧医院 · 门诊服务</strong>
-  <p id="boot-loading">正在加载登录页…</p>
+  <p id="boot-loading">正在加载智慧医院…</p>
   <div id="boot-help" hidden>
     <p id="boot-message">页面资源加载失败，请保持启动窗口运行，再重新加载。</p>
     <p>首次使用请完整解压，双击「离线演示」里的 demo.cmd。源码开发请在项目根目录运行 start.cmd build。</p>
@@ -57,7 +59,7 @@
   })()
 </script>
 <div id="app" v-cloak hidden>
-  <header>
+  <header :class="{ 'start-header': !user }">
     <div class="container bar">
       <strong class="brand">
         <svg width="42" viewBox="0 0 48 48" aria-hidden="true">
@@ -111,27 +113,76 @@
     {{ user.name }} 正在为 {{ patientName }} 代办
     <button class="secondary" @click="navigate('home')">结束代办</button>
   </div>
-  <main>
-    <div class="landscape" aria-hidden="true"></div>
+  <main :class="{ 'welcome-page': welcoming, 'start-page': !user && entryView === 'accounts',
+                  'function-page': !!user }">
+    <div v-if="user || entryView === 'accounts'" class="landscape" aria-hidden="true"></div>
     <div class="container">
-      <div class="error" v-if="sessionError" role="alert">{{ sessionError }}<button @click="session()">重新加载</button></div>
-      <template v-if="!user">
-        <div class="hero welcome">
-          <h1>模拟登录</h1>
-          <p>智慧医院综合服务系统</p>
+      <button v-if="user || entryView === 'accounts'" ref="back" type="button" class="page-back"
+              :disabled="connecting" :title="!user ? '返回欢迎页' : page === 'home' ? '结束当前登录并返回身份选择' : '返回上一级'"
+              @click="goBack">← 返回</button>
+      <div class="error" v-if="sessionError" role="alert">
+        {{ sessionError }}<button :disabled="connecting" @click="session(loginKey, logoutView)">重试</button>
+      </div>
+      <template v-if="!user && entryView === 'pending'">
+        <p v-if="connecting" class="empty" role="status">正在确认登录状态…</p>
+      </template>
+      <section v-else-if="welcoming" class="welcome-content" aria-labelledby="welcome-title">
+        <div class="welcome-copy">
+          <span class="welcome-kicker">
+            <svg viewBox="0 0 42 24" aria-hidden="true"><path d="M1 13h10l4-7 6 15 6-18 4 10h10"/></svg>
+            门诊全流程模拟演示
+          </span>
+          <h1 id="welcome-title">智慧医院<span>综合服务系统</span></h1>
+          <p>从智能导诊、预约挂号到缴费、候诊与报告查询，用一个模拟入口体验患者、医护、管理员三类角色的协同流程。</p>
         </div>
-        <p v-if="connecting" role="status">正在读取身份…</p>
-        <div v-else class="role-grid">
-          <section v-for="(title, role) in roles" :key="role" class="panel role-list">
-            <h2>{{ title }}<small>{{ role === 'staff' ? accounts.find(a => a.role === role)?.department : role === 'patient' ? '门诊服务' : '系统管理' }}</small></h2>
-            <button v-for="a in accounts.filter(a => a.role === role)" :key="a.key"
-                    :data-account="a.key" @click="session(a.key)">
-              <portrait v-if="!simple" :name="a.name"></portrait>
-              <strong>{{ a.name }}</strong>
-              <span>登录 <ui-icon name="next"></ui-icon></span>
+        <div class="welcome-campus" aria-hidden="true"></div>
+        <div class="welcome-overview">
+          <ul aria-label="服务概览">
+            <li v-for="(title, role) in roles" :key="role" :data-role="role">
+              <role-icon :kind="role"></role-icon>
+              <div>
+                <strong>{{ role === 'patient' ? '患者服务' : role === 'staff' ? '医护工作台' : '系统管理' }}</strong>
+                <small>{{ role === 'patient' ? '挂号、缴费与报告查询' : role === 'staff' ? '排班、叫号与报告审核' : '科室、号源与权限配置' }}</small>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div class="welcome-actions">
+          <button type="button" ref="startDemo" class="primary" @click="changeEntry('accounts')">
+            开始体验
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button type="button" ref="helpButton" class="secondary" @click="$refs.demoHelp.showModal()">
+            <ui-icon name="book"></ui-icon>查看演示说明
+          </button>
+        </div>
+      </section>
+      <template v-else-if="!user">
+        <div class="start-intro">
+          <span>门诊全流程模拟演示</span>
+          <h1 ref="accountsTitle" tabindex="-1">智慧医院综合服务系统</h1>
+          <p>选择模拟账号，进入对应的角色首页。</p>
+        </div>
+        <div v-if="accounts.length" class="role-grid start-grid" :aria-busy="connecting">
+          <section v-for="(title, role) in roles" :key="role" class="panel start-card" :data-role="role">
+            <h2>
+              <role-icon :kind="role"></role-icon>
+              {{ title }}
+              <small>{{ role === 'patient' ? '门诊服务' : role === 'staff' ? '诊疗工作台' : '系统管理' }}</small>
+            </h2>
+            <button v-for="a in accounts.filter(a => a.role === role)" :key="a.key" type="button"
+                    class="account-entry" :data-account="a.key" :disabled="connecting" @click="session(a.key)">
+              <portrait :name="a.name"></portrait>
+              <span><strong>{{ a.name }}</strong><small>{{ role === 'staff' ? a.department : title }}</small></span>
+              <span class="enter">{{ connecting && loginKey === a.key ? '登录中…' : '进入' }}<ui-icon name="next"></ui-icon></span>
             </button>
           </section>
         </div>
+        <p v-if="connecting && loginKey" role="status">正在登录，请稍候…</p>
+        <p class="start-note">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
+          <span>仅供课程演示，全部为模拟数据。请勿录入真实个人信息。</span>
+        </p>
       </template>
       <template v-else-if="page === 'home'">
         <div class="hero welcome">
@@ -148,7 +199,7 @@
           </button>
         </div>
       </template>
-      <phase-panel v-else-if="extraPages.includes(page)" :key="user.key + page" :page="page"></phase-panel>
+      <phase-panel v-else-if="extraPages.includes(page)" ref="phasePanel" :key="user.key + page" :page="page"></phase-panel>
       <template v-else-if="page === 'triage'">
         <div class="hero welcome">
           <h1>智能导诊</h1>
@@ -641,90 +692,104 @@
       </template>
       <template v-else-if="page === 'report'">
         <div class="hero welcome">
-          <h1>报告查询</h1>
-          <p>查看检查结果与历史对比；未出具、待审核或已退回时只显示“报告出具中”，不展示报告正文。</p>
+          <h1>{{ reportDetail ? '报告详情' : '报告查询' }}</h1>
+          <p v-if="!reportDetail">查看检查结果与历史对比。报告发布后可查看正文。</p>
         </div>
-        <div v-if="reportsError" class="error" role="alert">{{ reportsError }} <button @click="loadReports">重新加载</button></div>
-        <p v-if="reportsBusy && !reports.length" class="panel empty" role="status">正在读取检查报告…</p>
-        <section v-else-if="!reports.length && !reportsError" class="panel empty">
-          <ui-icon name="grid"></ui-icon><h2>暂无检查报告</h2><p>缴费并完成检查后，报告会在这里显示。</p>
+        <div v-show="!reportDetail" class="report-list">
+          <div v-if="reportsError" class="error" role="alert">{{ reportsError }} <button @click="loadReports">重新加载</button></div>
+          <p v-if="reportsBusy && !reports.length" class="panel empty" role="status">正在读取检查报告…</p>
+          <section v-else-if="!reports.length && !reportsError" class="panel empty">
+            <ui-icon name="grid"></ui-icon><h2>暂无检查报告</h2><p>缴费并完成检查后，报告会在这里显示。</p>
+          </section>
+          <template v-else-if="reports.length">
+            <section v-if="publishedReports.length >= 2" class="panel compare-panel">
+              <h2>历史结果对比</h2>
+              <p class="manage-hint">选择同一检查项目的两份已发布报告，按报告日期从早到晚对比指标与异常标记。</p>
+              <div class="compare-picker">
+                <label>报告 A
+                  <select v-model="compareLeft">
+                    <option value="">请选择</option>
+                    <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
+                  </select>
+                </label>
+                <label>报告 B
+                  <select v-model="compareRight">
+                    <option value="">请选择</option>
+                    <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
+                  </select>
+                </label>
+                <button class="primary" :disabled="compareBusy" @click="compareReports">{{ compareBusy ? '对比中…' : '开始对比' }}</button>
+              </div>
+              <div v-if="compareError" class="error" role="alert">{{ compareError }}</div>
+              <template v-if="comparison">
+                <p class="manage-hint">对比项目：{{ comparison.examName }} · 左列 {{ comparison.left.reportDate }} · 右列 {{ comparison.right.reportDate }}</p>
+                <table class="fee-table compare-table">
+                  <thead><tr><th>指标</th><th>{{ comparison.left.reportDate }}</th><th>{{ comparison.right.reportDate }}</th><th>参考范围</th></tr></thead>
+                  <tbody>
+                    <tr v-for="row in comparison.rows" :key="row.name">
+                      <td>{{ row.name }} <small v-if="row.unit">{{ row.unit }}</small></td>
+                      <td :data-label="comparison.left.reportDate"><b :class="{ 'abnormal-text': row.leftFlag !== 'NORMAL' }">{{ row.leftValue }}</b> <small v-if="row.leftFlag !== 'NORMAL'">{{ flagText(row.leftFlag) }}</small></td>
+                      <td :data-label="comparison.right.reportDate"><b :class="{ 'abnormal-text': row.rightFlag !== 'NORMAL' }">{{ row.rightValue }}</b> <small v-if="row.rightFlag !== 'NORMAL'">{{ flagText(row.rightFlag) }}</small></td>
+                      <td data-label="参考范围">{{ row.referenceRange || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </template>
+            </section>
+            <div class="panel report-filters" role="search" aria-label="筛选报告">
+              <label>检查项目<input type="search" v-model="reportFilters.keyword" placeholder="输入项目名称"></label>
+              <label>科室<select v-model="reportFilters.department">
+                <option value="">全部科室</option>
+                <option v-for="dept in reportDepartments" :key="dept">{{ dept }}</option>
+              </select></label>
+              <label>报告日期<input type="date" v-model="reportFilters.date"></label>
+              <label>状态<select v-model="reportFilters.status">
+                <option value="">全部状态</option><option value="published">已发布</option><option value="pending">出具中</option>
+              </select></label>
+              <button class="secondary" @click="resetReportFilters">重置</button>
+            </div>
+            <section class="manage-list" aria-label="检查报告列表">
+              <p v-if="!filteredReports.length" class="panel empty" role="status">没有符合条件的报告，请调整筛选条件。</p>
+              <article v-for="r in filteredReports" :key="r.id" class="panel manage-row">
+                <div class="manage-main">
+                  <strong>{{ r.examName }} <small>{{ r.examCode }} · {{ r.department }} · {{ r.doctor }}</small></strong>
+                  <p v-if="r.status === 'PUBLISHED'">报告日期 {{ r.reportDate }} · 异常指标 {{ r.abnormalCount }} 项</p>
+                  <p v-else><span class="tag draft">{{ r.statusText }}</span></p>
+                  <small v-if="r.status === 'PUBLISHED'" class="action-hint">{{ r.summary || '点击查看详情' }}</small>
+                  <small v-else class="action-hint">报告尚未发布，暂不提供结果内容。</small>
+                </div>
+                <div class="row-actions">
+                  <button class="secondary" :disabled="reportDetailBusy" @click="openReport(r, $event.currentTarget)">查看详情</button>
+                </div>
+              </article>
+            </section>
+            <div v-if="reportDetailError" class="error" role="alert">{{ reportDetailError }}</div>
+          </template>
+        </div>
+        <section v-if="reportDetail" class="panel report-detail">
+          <div class="bill-head">
+            <div><strong>{{ reportDetail.examName }} <small>{{ reportDetail.examCode }}</small></strong>
+              <p>{{ reportDetail.department }} · {{ reportDetail.doctor }} · <span v-if="reportDetail.reportDate">报告日期 {{ reportDetail.reportDate }}</span></p></div>
+          </div>
+          <p v-if="reportDetail.status !== 'PUBLISHED'" class="notice">{{ reportDetail.statusText }}</p>
+          <template v-else>
+            <table class="fee-table">
+              <thead><tr><th>指标</th><th>结果</th><th>参考范围</th><th>标记</th></tr></thead>
+              <tbody>
+                <tr v-for="item in reportDetail.indicators" :key="item.id">
+                  <td>{{ item.name }}</td>
+                  <td data-label="结果"><b :class="{ 'abnormal-text': item.flag !== 'NORMAL' }">{{ item.value }}</b> <small>{{ item.unit }}</small></td>
+                  <td data-label="参考范围">{{ item.referenceRange || '—' }}</td>
+                  <td data-label="标记"><span class="tag" :class="item.flag === 'NORMAL' ? 'open' : 'suspended'">{{ flagText(item.flag) }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="reportDetail.summary" class="report-text"><b>结果摘要：</b>{{ reportDetail.summary }}</p>
+            <p v-if="reportDetail.conclusion" class="report-text"><b>结论：</b>{{ reportDetail.conclusion }}</p>
+            <p class="manage-hint">报告日期 {{ reportDetail.reportDate }} · 来源 {{ reportDetail.source }}</p>
+          </template>
         </section>
-        <template v-else-if="reports.length">
-          <section v-if="publishedReports.length >= 2" class="panel compare-panel">
-            <h2>历史结果对比</h2>
-            <p class="manage-hint">选择同一检查项目的两份已发布报告，按报告日期从早到晚对比指标与异常标记。</p>
-            <div class="compare-picker">
-              <label>报告 A
-                <select v-model="compareLeft">
-                  <option value="">请选择</option>
-                  <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
-                </select>
-              </label>
-              <label>报告 B
-                <select v-model="compareRight">
-                  <option value="">请选择</option>
-                  <option v-for="r in publishedReports" :key="r.id" :value="r.id">{{ r.examName }} · {{ r.reportDate }} · {{ r.department }}</option>
-                </select>
-              </label>
-              <button class="primary" :disabled="compareBusy" @click="compareReports">{{ compareBusy ? '对比中…' : '开始对比' }}</button>
-            </div>
-            <div v-if="compareError" class="error" role="alert">{{ compareError }}</div>
-            <template v-if="comparison">
-              <p class="manage-hint">对比项目：{{ comparison.examName }} · 左列 {{ comparison.left.reportDate }} · 右列 {{ comparison.right.reportDate }}</p>
-              <table class="fee-table compare-table">
-                <thead><tr><th>指标</th><th>{{ comparison.left.reportDate }}</th><th>{{ comparison.right.reportDate }}</th><th>参考范围</th></tr></thead>
-                <tbody>
-                  <tr v-for="row in comparison.rows" :key="row.name">
-                    <td>{{ row.name }} <small v-if="row.unit">{{ row.unit }}</small></td>
-                    <td><b :class="{ 'abnormal-text': row.leftFlag !== 'NORMAL' }">{{ row.leftValue }}</b> <small v-if="row.leftFlag !== 'NORMAL'">{{ flagText(row.leftFlag) }}</small></td>
-                    <td><b :class="{ 'abnormal-text': row.rightFlag !== 'NORMAL' }">{{ row.rightValue }}</b> <small v-if="row.rightFlag !== 'NORMAL'">{{ flagText(row.rightFlag) }}</small></td>
-                    <td>{{ row.referenceRange || '—' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </template>
-          </section>
-          <section class="manage-list" aria-label="检查报告列表">
-            <article v-for="r in reports" :key="r.id" class="panel manage-row">
-              <div class="manage-main">
-                <strong>{{ r.examName }} <small>{{ r.examCode }} · {{ r.department }} · {{ r.doctor }}</small></strong>
-                <p v-if="r.status === 'PUBLISHED'">报告日期 {{ r.reportDate }} · 异常指标 {{ r.abnormalCount }} 项</p>
-                <p v-else><span class="tag draft">{{ r.statusText }}</span></p>
-                <small v-if="r.status === 'PUBLISHED'" class="action-hint">{{ r.summary || '点击查看详情' }}</small>
-                <small v-else class="action-hint">报告尚未发布，暂不提供结果内容。</small>
-              </div>
-              <div class="row-actions">
-                <button class="secondary" :disabled="reportDetailBusy" @click="openReport(r)">查看详情</button>
-              </div>
-            </article>
-          </section>
-          <div v-if="reportDetailError" class="error" role="alert">{{ reportDetailError }}</div>
-          <section v-if="reportDetail" class="panel report-detail">
-            <div class="bill-head">
-              <div><strong>{{ reportDetail.examName }} <small>{{ reportDetail.examCode }}</small></strong>
-                <p>{{ reportDetail.department }} · {{ reportDetail.doctor }} · <span v-if="reportDetail.reportDate">报告日期 {{ reportDetail.reportDate }}</span></p></div>
-              <button class="secondary" @click="reportDetail = null">收起</button>
-            </div>
-            <p v-if="reportDetail.status !== 'PUBLISHED'" class="notice">{{ reportDetail.statusText }}</p>
-            <template v-else>
-              <table class="fee-table">
-                <thead><tr><th>指标</th><th>结果</th><th>参考范围</th><th>标记</th></tr></thead>
-                <tbody>
-                  <tr v-for="item in reportDetail.indicators" :key="item.id">
-                    <td>{{ item.name }}</td>
-                    <td><b :class="{ 'abnormal-text': item.flag !== 'NORMAL' }">{{ item.value }}</b> <small>{{ item.unit }}</small></td>
-                    <td>{{ item.referenceRange || '—' }}</td>
-                    <td><span class="tag" :class="item.flag === 'NORMAL' ? 'open' : 'suspended'">{{ flagText(item.flag) }}</span></td>
-                  </tr>
-                </tbody>
-              </table>
-              <p v-if="reportDetail.summary" class="report-text"><b>结果摘要：</b>{{ reportDetail.summary }}</p>
-              <p v-if="reportDetail.conclusion" class="report-text"><b>结论：</b>{{ reportDetail.conclusion }}</p>
-              <p class="manage-hint">报告日期 {{ reportDetail.reportDate }} · 来源 {{ reportDetail.source }}</p>
-            </template>
-          </section>
         </template>
-      </template>
       <template v-else-if="page === 'staff-report'">
         <div class="hero welcome">
           <h1>报告审核</h1>
@@ -850,7 +915,24 @@
     <p>课程演示地点，未接入真人咨询。</p>
     <button class="primary" @click="$refs.manual.close()">返回导诊</button>
   </dialog>
-  <dialog ref="switcher" class="role-list" aria-labelledby="switch-title">
+  <footer v-if="welcoming" class="welcome-note">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 11l2.5 2.5 4.5-5"/>
+    </svg>
+    <span>仅供课程演示，全部为模拟数据，请勿录入真实个人信息。</span>
+  </footer>
+  <dialog v-if="welcoming" ref="demoHelp" class="instructions demo-help" aria-labelledby="demo-help-title"
+          @close="$refs.helpButton?.focus({ preventScroll: true })">
+    <h2 id="demo-help-title">演示说明</h2>
+    <ol>
+      <li><strong>选择身份</strong><p>点击“开始体验”，选择一个模拟账号进入角色首页。</p></li>
+      <li><strong>体验对应功能</strong><p>患者可以体验导诊和挂号，医护可以查看排班，管理员可以配置号源。</p></li>
+      <li><strong>切换身份对比</strong><p>点击顶栏的“切换身份”，从另一个角色查看同一流程。点击“退出”回到欢迎页。</p></li>
+    </ol>
+    <p>仅供课程演示，全部为模拟数据，请勿录入真实个人信息。</p>
+    <button type="button" class="primary" autofocus @click="$refs.demoHelp.close()">关闭</button>
+  </dialog>
+  <dialog v-if="user" ref="switcher" class="role-list" aria-labelledby="switch-title">
     <h2 id="switch-title">切换身份</h2>
     <p v-if="sessionError" role="alert">{{ sessionError }}</p>
     <button v-for="a in accounts" :key="a.key" :data-account="a.key" :disabled="connecting || user?.key === a.key"
@@ -860,7 +942,7 @@
     </button>
     <button class="secondary" @click="$refs.switcher.close()">返回</button>
   </dialog>
-  <footer>课程演示 · 医生、患者及号源均为模拟数据</footer>
+  <footer v-if="user">课程演示 · 医生、患者及号源均为模拟数据</footer>
   <dialog ref="dialog" aria-labelledby="question" @cancel="saving && $event.preventDefault()">
     <template v-if="pending">
       <h2 id="question"><ui-icon name="calendar"></ui-icon>{{ history ? (pending.suspended ? '确定退号？' : '确定取消这次预约？') : '确认预约信息' }}</h2>
