@@ -76,12 +76,15 @@ public class ReportService {
     private final Clock clock;
     private final OperationLog log;
     private final Inbox inbox;
+    private final VisitOrderStateService states;
 
-    public ReportService(JdbcClient db, Clock clock, OperationLog log, Inbox inbox) {
+    public ReportService(JdbcClient db, Clock clock, OperationLog log, Inbox inbox,
+                         VisitOrderStateService states) {
         this.inbox = inbox;
         this.db = db;
         this.clock = clock;
         this.log = log;
+        this.states = states;
     }
 
     // ----- 患者端：报告查询与历史对比（UC-04）-----
@@ -210,6 +213,7 @@ public class ReportService {
         inbox.send(row.patientId(), "REPORT", reportId);
         log.record("staff", staffId, "exam_report", reportId, "APPROVE", "PUBLISHED",
                 "PENDING_REVIEW", text.isEmpty() ? "审核通过并发布" : "审核通过并发布；意见：" + text);
+        states.onExamsPublished(row.visitOrderId(), staffId);
         return staffQueue(staffId);
     }
 
@@ -502,7 +506,7 @@ public class ReportService {
                 JOIN appointment a ON a.id = vo.appointment_id
                 JOIN department p ON p.id = a.department_id
                 JOIN doctor d ON d.id = a.doctor_id
-                WHERE a.patient_id = ? AND vo.status = 'BOOKED' AND a.visit_date = ?
+                WHERE a.patient_id = ? AND vo.status <> 'CANCELLED' AND a.visit_date = ?
                   AND a.cancelled_at IS NULL
                 ORDER BY vo.id DESC
                 """).params(patientId, today).query((rs, row) -> new VisitRow(rs.getLong("visit_order_id"),

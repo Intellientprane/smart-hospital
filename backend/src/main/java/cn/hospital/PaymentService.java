@@ -63,7 +63,7 @@ public class PaymentService {
         var orders = db.sql("""
                 SELECT vo.id AS visit_order_id, vo.appointment_id
                 FROM visit_order vo JOIN appointment a ON a.id = vo.appointment_id
-                WHERE vo.status = 'BOOKED' AND a.visit_date = ? AND a.cancelled_at IS NULL
+                WHERE vo.status <> 'CANCELLED' AND a.visit_date = ? AND a.cancelled_at IS NULL
                 """).param(today).query((rs, row) -> rs.getLong("visit_order_id")).list();
         int created = 0;
         for (long visitOrderId : orders) created += ensureFees(visitOrderId);

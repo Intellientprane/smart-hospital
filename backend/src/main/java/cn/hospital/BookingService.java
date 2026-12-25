@@ -30,12 +30,15 @@ public class BookingService {
     private final Clock clock;
     private final OperationLog log;
     private final ScheduleService schedules;
+    private final VisitOrderStateService states;
 
-    public BookingService(JdbcClient db, Clock clock, OperationLog log, ScheduleService schedules) {
+    public BookingService(JdbcClient db, Clock clock, OperationLog log, ScheduleService schedules,
+                          VisitOrderStateService states) {
         this.db = db;
         this.clock = clock;
         this.log = log;
         this.schedules = schedules;
+        this.states = states;
     }
 
     public List<Department> departments() {
@@ -153,8 +156,7 @@ public class BookingService {
             }
             throw conflict("预约已取消或不存在");
         }
-        db.sql("UPDATE visit_order SET status = 'CANCELLED' WHERE appointment_id = ?")
-                .param(id).update();
+        states.transitionByAppointment(id, VisitOrderStateService.CANCELLED, "patient", patientId, "CANCEL");
         log.record("patient", patientId, "appointment", id, "CANCEL", "CANCELLED", "BOOKED", "CANCELLED");
     }
 

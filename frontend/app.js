@@ -1081,6 +1081,11 @@ const app = createApp({
     queueStatus(status) {
       return { WAITING: '候诊中', CALLED: '已叫号', SKIPPED: '已过号', DONE: '已完成', CANCELLED: '已取消' }[status] || status
     },
+    visitStatusText(status) {
+      return { BOOKED: '已预约', CHECKED_IN: '已签到', WAITING: '候诊中', IN_CONSULT: '就诊中',
+        PENDING_EXAM: '待检查', PENDING_MED: '待取药', COMPLETED: '已完成', CANCELLED: '已取消',
+        SKIPPED: '过号' }[status] || status || '—'
+    },
     async loadQueue() {
       const version = ++this.version
       this.queueBusy = true
@@ -1162,6 +1167,7 @@ const app = createApp({
           'no-show': '已登记未到；连续三次未到将自动标记过号。',
           requeue: '已重新排队，号序更新到队尾。',
           done: '已标记就诊完成。',
+          dispense: '已确认取药，本次就诊完成。',
           source: body && body.available === false ? '已模拟叫号数据源中断，患者端将显示“排队信息暂不可用”。' : '叫号数据源已恢复。'
         }[action] || '操作成功。'
       } catch (error) {

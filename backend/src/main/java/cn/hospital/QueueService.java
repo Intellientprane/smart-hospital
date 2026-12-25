@@ -21,9 +21,9 @@ import static org.springframework.http.HttpStatus.*;
 public class QueueService {
     public record Ticket(long id, long visitOrderId, int doctorId, String department, String doctor,
                          String patientName, LocalDate date, Period period, int ticketNo, String status,
-                         int noShowCount, LocalDateTime checkedInAt, LocalDateTime calledAt) {}
+                         String visitStatus, int noShowCount, LocalDateTime checkedInAt, LocalDateTime calledAt) {}
     public record PatientQueue(boolean checkedIn, Long visitOrderId, String department, String doctor,
-                               LocalDate date, Period period, Ticket ticket, boolean available,
+                               LocalDate date, Period period, Ticket ticket, String visitStatus, boolean available,
                                Integer currentNo, Integer myNo, Integer ahead, Integer estimatedMinutes,
                                LocalDateTime lastUpdate, String message) {}
     public record StaffQueue(int currentNo, boolean sourceAvailable, LocalDateTime lastUpdate,
@@ -37,13 +37,16 @@ public class QueueService {
     private final Clock clock;
     private final OperationLog log;
     private final Inbox inbox;
+    private final VisitOrderStateService states;
 
-    public QueueService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, Inbox inbox) {
+    public QueueService(JdbcClient db, TodayVisits visits, Clock clock, OperationLog log, Inbox inbox,
+                        VisitOrderStateService states) {
         this.inbox = inbox;
         this.db = db;
         this.visits = visits;
         this.clock = clock;
         this.log = log;
+        this.states = states;
     }
 
     /** 签到：只接受 visit_date = 当天 的有效就诊单，每人每单只入队一次。 */
@@ -70,6 +73,8 @@ public class QueueService {
                 .query(Long.class).single();
         log.record("patient", patientId, "queue_ticket", visitOrderId, "CHECKIN", "WAITING", "未签到",
                 visit.doctor() + " " + ScheduleService.periodName(visit.period()) + " 第 " + ticketNo + " 号");
+        states.transition(visitOrderId, VisitOrderStateService.CHECKED_IN, "patient", patientId, "CHECK_IN");
+        states.transition(visitOrderId, VisitOrderStateService.WAITING, "patient", patientId, "CHECK_IN", ticketNo);
         return ticket(id);
     }
 
@@ -80,7 +85,7 @@ public class QueueService {
     /** 兼容旧版单笔接口，默认返回最新就诊单。 */
     public PatientQueue myQueue(int patientId) {
         return visits.forPatient(patientId).stream().findFirst().map(this::queueFor)
-                .orElseGet(() -> new PatientQueue(false, null, null, null, null, null, null, true,
+                .orElseGet(() -> new PatientQueue(false, null, null, null, null, null, null, null, true,
                         null, null, null, null, null, "今天没有可签到的就诊单，请先预约或到院后签到。"));
     }
 
@@ -89,14 +94,14 @@ public class QueueService {
                 .param(todayVisit.visitOrderId()).query(Long.class).optional().orElse(null);
         if (ticketId == null) {
             return new PatientQueue(false, todayVisit.visitOrderId(), todayVisit.department(), todayVisit.doctor(),
-                    todayVisit.date(), todayVisit.period(), null, true,
+                    todayVisit.date(), todayVisit.period(), null, null, true,
                     null, null, null, null, null, "请点击“当日签到”进入候诊队列。");
         }
         var row = ticket(ticketId);
         var state = stateRow(row.doctorId(), row.date(), row.period());
         if (!state.available()) {
             return new PatientQueue(true, todayVisit.visitOrderId(), row.department(), row.doctor(), row.date(),
-                    row.period(), row, false, null, null, null, null, state.lastUpdate(),
+                    row.period(), row, row.visitStatus(), false, null, null, null, null, state.lastUpdate(),
                     "排队信息暂不可用，请稍后重试；就诊信息已保留。");
         }
         // 与叫号顺序一致，下午的等待人数包含仍在候诊的上午患者。
@@ -110,12 +115,16 @@ public class QueueService {
         String message = switch (row.status()) {
             case "CALLED" -> "轮到您就诊，请前往 " + row.department() + " 诊室。";
             case "SKIPPED" -> "已过号（连续三次未到），请联系医护确认是否重新排队。";
-            case "DONE" -> "本次就诊已完成。";
+            case "DONE" -> switch (row.visitStatus()) {
+                case VisitOrderStateService.PENDING_EXAM -> "就诊完成，检查报告尚待出具；全部报告发布后请回诊取药。";
+                case VisitOrderStateService.PENDING_MED -> "检查/就诊已完成，请按医嘱取药；无需用药可由医护直接办结。";
+                default -> "本次就诊已完成。";
+            };
             default -> ahead == 0 ? "下一位即将叫到您，请在候诊区等候。"
                     : "请耐心等候，叫号将以页面显示的当前号为准。";
         };
         return new PatientQueue(true, todayVisit.visitOrderId(), row.department(), row.doctor(), row.date(),
-                row.period(), row, true, current, row.ticketNo(), ahead, ahead * MINUTES_PER_PATIENT,
+                row.period(), row, row.visitStatus(), true, current, row.ticketNo(), ahead, ahead * MINUTES_PER_PATIENT,
                 state.lastUpdate(), message);
     }
 
@@ -126,9 +135,10 @@ public class QueueService {
         var pm = ensureState(staffId, today, Period.PM);
         var tickets = db.sql("""
                 SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
-                       qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
-                       qt.checked_in_at, qt.called_at
+                       qt.visit_date, qt.period, qt.ticket_no, qt.status, vo.status AS visit_status,
+                       qt.no_show_count, qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
+                JOIN visit_order vo ON vo.id = qt.visit_order_id
                 JOIN doctor d ON d.id = qt.doctor_id
                 JOIN department p ON p.id = d.department_id
                 WHERE qt.doctor_id = ? AND qt.visit_date = ?
@@ -159,6 +169,7 @@ public class QueueService {
                 .params(t.ticketNo(), LocalDateTime.now(clock), state.id()).update();
         db.sql("UPDATE queue_ticket SET status = 'CALLED', called_at = ?, updated_at = ? WHERE id = ?")
                 .params(LocalDateTime.now(clock), LocalDateTime.now(clock), next).update();
+        states.transition(t.visitOrderId(), VisitOrderStateService.IN_CONSULT, "staff", staffId, "CALL");
         log.record("staff", staffId, "queue_ticket", t.visitOrderId(), "CALL", "CALLED",
                 "当前号 " + state.currentNo(), "叫到 " + t.ticketNo() + " 号");
         return staffQueue(staffId);
@@ -173,6 +184,8 @@ public class QueueService {
         if ("SKIPPED".equals(status)) inbox.skipped(t.visitOrderId());
         db.sql("UPDATE queue_ticket SET no_show_count = ?, status = ?, updated_at = ? WHERE id = ?")
                 .params(count, status, LocalDateTime.now(clock), ticketId).update();
+        states.transition(t.visitOrderId(), count >= NO_SHOW_LIMIT ? VisitOrderStateService.SKIPPED
+                : VisitOrderStateService.WAITING, "staff", staffId, count >= NO_SHOW_LIMIT ? "SKIP" : "NO_SHOW");
         log.record("staff", staffId, "queue_ticket", t.visitOrderId(),
                 count >= NO_SHOW_LIMIT ? "SKIP" : "NO_SHOW", status,
                 "未到 " + t.noShowCount() + " 次", "未到 " + count + " 次" + (count >= NO_SHOW_LIMIT ? "，标记过号" : ""));
@@ -190,6 +203,7 @@ public class QueueService {
         db.sql("UPDATE queue_ticket SET status = 'WAITING', ticket_no = ?, no_show_count = 0, "
                 + "called_at = NULL, updated_at = ? WHERE id = ?")
                 .params(ticketNo, LocalDateTime.now(clock), ticketId).update();
+        states.transition(t.visitOrderId(), VisitOrderStateService.WAITING, "staff", staffId, "REQUEUE", ticketNo);
         log.record("staff", staffId, "queue_ticket", t.visitOrderId(), "REQUEUE", "WAITING",
                 "已过号", "重新排到 " + ticketNo + " 号");
         return staffQueue(staffId);
@@ -201,7 +215,38 @@ public class QueueService {
         if (!"CALLED".equals(t.status())) throw new ResponseStatusException(CONFLICT, "只有已叫号的患者可以完成就诊");
         db.sql("UPDATE queue_ticket SET status = 'DONE', updated_at = ? WHERE id = ?")
                 .params(LocalDateTime.now(clock), ticketId).update();
+        boolean hasQueuedExam = db.sql("""
+                SELECT COUNT(*) FROM exam_request WHERE visit_order_id = ? AND status = 'QUEUED'
+                """).param(t.visitOrderId()).query(Integer.class).single() > 0;
+        int totalReports = db.sql("SELECT COUNT(*) FROM exam_report WHERE visit_order_id = ?")
+                .param(t.visitOrderId()).query(Integer.class).single();
+        int unpublished = db.sql("""
+                SELECT COUNT(*) FROM exam_report WHERE visit_order_id = ? AND status <> 'PUBLISHED'
+                """).param(t.visitOrderId()).query(Integer.class).single();
+        String target;
+        if (!hasQueuedExam || (totalReports > 0 && unpublished == 0)) {
+            // 未开具检查单直接进入待取药；已开具检查单则待报告全部发布后进入待取药。
+            target = VisitOrderStateService.PENDING_MED;
+        } else {
+            target = VisitOrderStateService.PENDING_EXAM;
+        }
+        states.transition(t.visitOrderId(), target, "staff", staffId, "DONE");
         log.record("staff", staffId, "queue_ticket", t.visitOrderId(), "DONE", "DONE", "CALLED", "就诊完成");
+        return staffQueue(staffId);
+    }
+
+    /** 待取药患者完成发药后，由医护确认结束本次就诊（PENDING_MED -> COMPLETED）。 */
+    @Transactional
+    public StaffQueue dispense(int staffId, long ticketId) {
+        var t = ownedTicket(staffId, ticketId);
+        if (!"DONE".equals(t.status())) throw new ResponseStatusException(CONFLICT, "请先完成就诊再确认取药");
+        // 待检查就诊单必须等报告全部发布并进入待取药后才能办结，不能跳过待取药直接完成。
+        if (!VisitOrderStateService.PENDING_MED.equals(t.visitStatus())) {
+            throw new ResponseStatusException(CONFLICT, "当前就诊单不是待取药状态，不能确认取药完成");
+        }
+        states.transition(t.visitOrderId(), VisitOrderStateService.COMPLETED, "staff", staffId, "DISPENSE");
+        log.record("staff", staffId, "queue_ticket", t.visitOrderId(), "DISPENSE", "COMPLETED",
+                t.visitStatus(), "取药完成");
         return staffQueue(staffId);
     }
 
@@ -250,9 +295,10 @@ public class QueueService {
     private Ticket ownedTicket(int staffId, long ticketId) {
         var t = db.sql("""
                 SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
-                       qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
-                       qt.checked_in_at, qt.called_at
+                       qt.visit_date, qt.period, qt.ticket_no, qt.status, vo.status AS visit_status,
+                       qt.no_show_count, qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
+                JOIN visit_order vo ON vo.id = qt.visit_order_id
                 JOIN doctor d ON d.id = qt.doctor_id
                 JOIN department p ON p.id = d.department_id
                 WHERE qt.id = ? AND qt.doctor_id = ?
@@ -264,9 +310,10 @@ public class QueueService {
     private Ticket ticket(long ticketId) {
         return db.sql("""
                 SELECT qt.id, qt.visit_order_id, qt.doctor_id, qt.patient_id, p.name AS department, d.name AS doctor,
-                       qt.visit_date, qt.period, qt.ticket_no, qt.status, qt.no_show_count,
-                       qt.checked_in_at, qt.called_at
+                       qt.visit_date, qt.period, qt.ticket_no, qt.status, vo.status AS visit_status,
+                       qt.no_show_count, qt.checked_in_at, qt.called_at
                 FROM queue_ticket qt
+                JOIN visit_order vo ON vo.id = qt.visit_order_id
                 JOIN doctor d ON d.id = qt.doctor_id
                 JOIN department p ON p.id = d.department_id
                 WHERE qt.id = ?
@@ -277,8 +324,9 @@ public class QueueService {
         return new Ticket(rs.getLong("id"), rs.getLong("visit_order_id"), rs.getInt("doctor_id"),
                 rs.getString("department"), rs.getString("doctor"), patientName(rs.getInt("patient_id")),
                 rs.getObject("visit_date", LocalDate.class), Period.valueOf(rs.getString("period")),
-                rs.getInt("ticket_no"), rs.getString("status"), rs.getInt("no_show_count"),
-                rs.getObject("checked_in_at", LocalDateTime.class), rs.getObject("called_at", LocalDateTime.class));
+                rs.getInt("ticket_no"), rs.getString("status"), rs.getString("visit_status"),
+                rs.getInt("no_show_count"), rs.getObject("checked_in_at", LocalDateTime.class),
+                rs.getObject("called_at", LocalDateTime.class));
     }
 
     /** 与报告模块一致的模拟患者姓名，便于医护叫号界面核对就诊人。 */

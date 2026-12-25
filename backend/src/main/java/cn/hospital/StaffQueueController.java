@@ -48,6 +48,11 @@ public class StaffQueueController {
         return queue.done(staff(request), id);
     }
 
+    @PostMapping("/{id}/dispense")
+    QueueService.StaffQueue dispense(@PathVariable long id, HttpServletRequest request) {
+        return queue.dispense(staff(request), id);
+    }
+
     @PostMapping("/source")
     QueueService.StaffQueue source(@RequestBody(required = false) SourceInput input,
                                    HttpServletRequest request) {

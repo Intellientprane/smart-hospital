@@ -20,11 +20,13 @@ public class DemoDateService {
     private final JdbcClient db;
     private final DemoClock clock;
     private final OperationLog log;
+    private final VisitOrderStateService states;
 
-    public DemoDateService(JdbcClient db, DemoClock clock, OperationLog log) {
+    public DemoDateService(JdbcClient db, DemoClock clock, OperationLog log, VisitOrderStateService states) {
         this.db = db;
         this.clock = clock;
         this.log = log;
+        this.states = states;
     }
 
     /** 启动时从 demo_clock 表恢复上次保存的业务日期偏移（在任何种子数据之前调用）。 */
@@ -62,6 +64,9 @@ public class DemoDateService {
         }
         db.sql("UPDATE demo_clock SET offset_days = ? WHERE id = 1").param(after).update();
         clock.setOffsetDays(after);
+        // 日终：新业务日之前仍未签到的就诊单由系统置为已取消，写日志并释放预约占用。
+        // 一次推进多天时，被跨过的日期也要逐日处理。
+        states.cancelUncheckedInBefore(LocalDate.now(clock));
         log.record("admin", adminId, "demo_clock", 1, "ADVANCE", "ADVANCED", "偏移 " + before + " 天",
                 "偏移 " + after + " 天，业务日期 " + LocalDate.now(clock));
         return status();

@@ -2,6 +2,8 @@ package cn.hospital;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -20,6 +22,16 @@ public class OperationLog {
 
     public void record(String role, int actorId, String type, long objectId, String action, String result) {
         record(role, actorId, type, objectId, action, result, null, null);
+    }
+
+    /**
+     * 独立事务写日志：用于业务异常/并发冲突等随后会回滚的路径，
+     * 保证失败审计记录不会随异常回滚而丢失。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordIndependent(String role, int actorId, String type, long objectId, String action,
+                                  String result, String before, String after) {
+        record(role, actorId, type, objectId, action, result, before, after);
     }
 
     public void record(String role, int actorId, String type, long objectId, String action, String result,

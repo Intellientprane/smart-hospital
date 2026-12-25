@@ -629,6 +629,7 @@
               <span v-if="queue.checkedIn" class="tag" :class="queue.ticket?.status === 'SKIPPED' ? 'suspended' : 'open'">{{ queueStatus(queue.ticket?.status) }}</span>
               <span v-else class="tag draft">未签到</span>
             </div>
+            <p v-if="queue.visitStatus" class="manage-hint">就诊单状态：{{ visitStatusText(queue.visitStatus) }}</p>
             <div v-if="!queue.checkedIn" class="checkin-box">
               <p>{{ queue.message }}</p>
               <button class="primary" :disabled="queueBusy" @click="checkIn">{{ queueBusy ? '签到中…' : '当日签到' }}</button>
@@ -677,15 +678,18 @@
             <div class="ticket-no" :class="{ called: t.status === 'CALLED' }">{{ t.ticketNo }}</div>
             <div class="manage-main">
               <strong>{{ t.doctor }} <small>{{ t.department }} · {{ visitDay(t.date) }} {{ periodName(t.period) }}</small></strong>
-              <p>患者 {{ t.patientName || '—' }} · 就诊单 #{{ t.visitOrderId }} · 状态 {{ queueStatus(t.status) }} · 未到 {{ t.noShowCount }} 次<span v-if="t.status === 'SKIPPED'" class="warn-text"> · 已过号，待处理</span></p>
+              <p>患者 {{ t.patientName || '—' }} · 就诊单 #{{ t.visitOrderId }} · 状态 {{ queueStatus(t.status) }} · 就诊单状态 {{ visitStatusText(t.visitStatus) }} · 未到 {{ t.noShowCount }} 次<span v-if="t.status === 'SKIPPED'" class="warn-text"> · 已过号，待处理</span></p>
               <small v-if="t.status === 'WAITING'" class="action-hint">候诊中：先点上方“叫下一号”，叫到后才可完成就诊或登记未到。</small>
               <small v-else-if="t.status === 'CALLED'" class="action-hint">已叫号：可完成就诊或登记未到（连续三次未到自动过号）。</small>
               <small v-else-if="t.status === 'SKIPPED'" class="action-hint">已过号：由医护决定是否重新排队。</small>
+              <small v-else-if="t.visitStatus === 'PENDING_EXAM'" class="action-hint">待检查：检查报告全部发布后自动进入待取药。</small>
+              <small v-else-if="t.visitStatus === 'PENDING_MED'" class="action-hint">待取药：完成发药后点击“取药完成”结束本次就诊。</small>
             </div>
             <div class="row-actions">
               <button class="secondary" :disabled="saving || t.status !== 'CALLED'" @click="staffQueueAction('done', t.id)">完成就诊</button>
               <button class="secondary" :disabled="saving || t.status !== 'CALLED'" @click="staffQueueAction('no-show', t.id)">登记未到</button>
               <button class="secondary" :disabled="saving || t.status !== 'SKIPPED'" @click="staffQueueAction('requeue', t.id)">重新排队</button>
+              <button v-if="t.status === 'DONE'" class="secondary" :disabled="saving || t.visitStatus !== 'PENDING_MED'" @click="staffQueueAction('dispense', t.id)">取药完成</button>
             </div>
           </article>
         </section>

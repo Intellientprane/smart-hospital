@@ -32,7 +32,7 @@ class TodayVisits {
                 JOIN appointment a ON a.id = vo.appointment_id
                 JOIN department p ON p.id = a.department_id
                 JOIN doctor d ON d.id = a.doctor_id
-                WHERE a.patient_id = ? AND vo.status = 'BOOKED' AND a.visit_date = ?
+                WHERE a.patient_id = ? AND vo.status <> 'CANCELLED' AND a.visit_date = ?
                   AND a.cancelled_at IS NULL
                 ORDER BY vo.id DESC
                 """).params(patientId, LocalDate.now(clock)).query(Visit.class).list();
