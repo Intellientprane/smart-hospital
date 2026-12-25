@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/phase.css">
   <link rel="stylesheet" href="/navigation.css">
   <link rel="stylesheet" href="/welcome.css">
+  <link rel="stylesheet" href="/welcome-3d.css">
   <script defer src="/phase.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -113,7 +114,7 @@
     {{ user.name }} 正在为 {{ patientName }} 代办
     <button class="secondary" @click="navigate('home')">结束代办</button>
   </div>
-  <main :class="{ 'welcome-page': welcoming, 'start-page': !user && entryView === 'accounts',
+  <main :class="{ 'welcome-page welcome-3d': welcoming, 'start-page': !user && entryView === 'accounts',
                   'function-page': !!user }">
     <div v-if="user || entryView === 'accounts'" class="landscape" aria-hidden="true"></div>
     <div class="container">
@@ -126,29 +127,37 @@
       <template v-if="!user && entryView === 'pending'">
         <p v-if="connecting" class="empty" role="status">正在确认登录状态…</p>
       </template>
-      <section v-else-if="welcoming" class="welcome-content" aria-labelledby="welcome-title">
+      <section v-else-if="welcoming" class="welcome-content" aria-labelledby="welcome-title"
+               @pointermove="moveWelcomeModel" @pointerleave="resetWelcomeModel">
         <div class="welcome-copy">
           <span class="welcome-kicker">
             <svg viewBox="0 0 42 24" aria-hidden="true"><path d="M1 13h10l4-7 6 15 6-18 4 10h10"/></svg>
-            门诊全流程模拟演示
+            SMART HOSPITAL
           </span>
           <h1 id="welcome-title">智慧医院<span>综合服务系统</span></h1>
-          <p>从智能导诊、预约挂号到缴费、候诊与报告查询，用一个模拟入口体验患者、医护、管理员三类角色的协同流程。</p>
+          <p>连接患者、医护与管理，让就医更简单。</p>
         </div>
-        <div class="welcome-campus" aria-hidden="true"></div>
+        <div class="welcome-model" ref="welcomeModel" aria-hidden="true">
+          <span class="model-orbit"></span><span class="model-orbit near"></span>
+          <span class="model-ground"></span>
+          <img class="model-building" src="/welcome-3d/hospital.webp" alt="" draggable="false" fetchpriority="high">
+          <span class="model-float model-heart"><img src="/welcome-3d/heart.webp" alt="" draggable="false"></span>
+          <span class="model-float model-cross"><img src="/welcome-3d/plus.webp" alt="" draggable="false"></span>
+          <span class="model-float model-pill"><img src="/welcome-3d/pill.webp" alt="" draggable="false"></span>
+          <span class="model-spark"></span><span class="model-spark second"></span>
+        </div>
         <div class="welcome-overview">
           <ul aria-label="服务概览">
             <li v-for="(title, role) in roles" :key="role" :data-role="role">
               <role-icon :kind="role"></role-icon>
               <div>
                 <strong>{{ role === 'patient' ? '患者服务' : role === 'staff' ? '医护工作台' : '系统管理' }}</strong>
-                <small>{{ role === 'patient' ? '挂号、缴费与报告查询' : role === 'staff' ? '排班、叫号与报告审核' : '科室、号源与权限配置' }}</small>
               </div>
             </li>
           </ul>
         </div>
         <div class="welcome-actions">
-          <button type="button" ref="startDemo" class="primary" @click="changeEntry('accounts')">
+          <button type="button" ref="startDemo" class="primary entry-start" @click="changeEntry('accounts')">
             开始体验
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
           </button>

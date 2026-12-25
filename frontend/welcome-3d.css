@@ -1,0 +1,190 @@
+
+/* 三维医院欢迎页。其余页面继续使用各自的主题样式。 */
+#app:has(.welcome-3d) {
+  --entry-ink: #103552;
+  --entry-copy: #30546a;
+  --entry-primary: #007d77;
+  --entry-title-a: #00827c;
+  --entry-title-b: #086b9e;
+  --entry-paper: #f9fdfd;
+  --entry-sky: #cceff5;
+  color: var(--entry-ink);
+  background: radial-gradient(ellipse at 79% 42%, #d2f5ed 0%, transparent 50%),
+              linear-gradient(119deg, var(--entry-paper) 18%, var(--entry-sky) 100%);
+}
+[data-skin="sketch"] #app:has(.welcome-3d) {
+  --entry-ink: #392d23;
+  --entry-copy: #594934;
+  --entry-primary: #72511d;
+  --entry-title-a: #735319;
+  --entry-title-b: #326355;
+  --entry-paper: #fffbef;
+  --entry-sky: #f2e6c9;
+  background: linear-gradient(#8b734b17 1px, transparent 1px),
+              linear-gradient(90deg, #8b734b17 1px, transparent 1px),
+              linear-gradient(125deg,var(--entry-paper),var(--entry-sky));
+  background-size: 24px 24px, 24px 24px, auto;
+}
+[data-skin="simple"] #app:has(.welcome-3d) {
+  --entry-ink: #162d4b;
+  --entry-copy: #36516e;
+  --entry-primary: #095fc8;
+  --entry-title-a: #095fc8;
+  --entry-title-b: #214ea4;
+  --entry-paper: #fff;
+  --entry-sky: #e8f2ff;
+  background: linear-gradient(130deg,var(--entry-paper) 24%,var(--entry-sky));
+}
+#app:has(.welcome-3d) .start-header {
+  background: transparent;
+  border-bottom: 0;
+  box-shadow: none;
+}
+#app:has(.welcome-3d) .welcome-note {
+  background: transparent;
+  color: var(--entry-copy);
+  border-top: 1px solid #43839722;
+}
+#app .welcome-3d {
+  background: transparent;
+  color: var(--entry-ink);
+  padding-block: 16px;
+}
+.welcome-3d::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  left: -20%;
+  top: 76%;
+  width: 140%;
+  height: 65%;
+  border-radius: 48%;
+  border-top: 1px solid #fff9;
+  background: linear-gradient(180deg,#fff7,#eefcfd25);
+  transform: rotate(-6deg);
+}
+.welcome-3d .welcome-content {
+  width: 100%;
+  grid-template-columns: minmax(0, 45%) minmax(0, 55%);
+  grid-template-areas: "copy scene" "actions scene" "roles scene";
+  grid-template-rows: 1fr auto 1fr;
+  min-height: min(620px, 74dvh);
+}
+.welcome-3d .welcome-copy { position: relative; z-index: 1; }
+.welcome-3d .welcome-kicker { color: var(--entry-primary); letter-spacing: .18em; font-size: .88rem; }
+.welcome-3d .welcome-copy h1 {
+  font-size: clamp(43px, 5.1vw, 79px);
+  font-weight: 850;
+  letter-spacing: -.055em;
+  margin: 15px 0 18px;
+  line-height: 1.15;
+}
+.welcome-3d .welcome-copy h1 span {
+  color: var(--entry-title-a);
+  background: linear-gradient(105deg,var(--entry-title-a),var(--entry-title-b));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.welcome-3d .welcome-copy p { color:var(--entry-copy); max-width: 28em; font-size: clamp(16px, 1.25vw, 22px); }
+.welcome-3d .welcome-actions { padding-top: 26px; position: relative; z-index: 1; }
+#app .welcome-3d .welcome-actions .entry-start {
+  background: var(--entry-primary);
+  color: white;
+  border: 1px solid transparent;
+  border-radius: 60px;
+  padding-inline: 29px;
+  box-shadow: 0 10px 23px -7px #075f6660;
+}
+.welcome-3d .welcome-actions .icon { flex: none; }
+.welcome-3d .welcome-overview {
+  margin-top: 28px;
+  align-self: start;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  position: relative;
+  z-index: 1;
+}
+.welcome-3d .welcome-overview ul {
+  display: flex; flex-wrap: wrap; gap: 12px 19px;
+  padding: 0;
+}
+.welcome-3d .welcome-overview li { padding: 0; gap: 7px; flex-direction: row; border: 0; color: var(--entry-copy); }
+.welcome-3d .welcome-overview strong { font-size: .98rem; }
+.welcome-3d .welcome-overview .icon {
+  width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 0; background: transparent; color:var(--entry-primary);
+}
+.welcome-3d .welcome-model {
+  grid-area: scene;
+  align-self: center;
+  position: relative;
+  width: 112%;
+  margin-left: -1.5%;
+  aspect-ratio: 1.12;
+  pointer-events: none;
+  user-select: none;
+}
+.welcome-model img { display: block; width: 100%; height: auto; }
+.welcome-model .model-building {
+  position: absolute; width: 96%; left: 1%; top: 8%;
+  filter: drop-shadow(0 12px 18px #2c839e17);
+  transform: translate3d(var(--model-x,0px),var(--model-y,0px),0);
+  transition: transform .55s ease-out;
+}
+.welcome-model .model-ground {
+  position: absolute; width: 84%; height: 25%; top: 65%; left: 9%;
+  background: #3d9aad4a; border-radius: 60%;
+  transform: rotate(7deg);
+  filter: blur(20px);
+}
+.welcome-model .model-orbit {
+  position: absolute; width: 104%; height: 62%; top: 17%; left: -2%;
+  border: 1.5px solid #ffffffe0; border-radius: 50%;
+  transform: rotate(-28deg);
+}
+.welcome-model .model-orbit.near { width: 96%; left: 2%; top: 13%; height: 70%; border-style: dashed; }
+.welcome-model .model-float {
+  position: absolute;
+  transform: translate3d(calc(-2 * var(--model-x,0px)),calc(-2 * var(--model-y,0px)),0);
+  transition: transform .7s ease-out;
+  filter: drop-shadow(0 11px 11px #15506929);
+}
+.welcome-model .model-heart { left: 7%; top: 17%; width: 13%; }
+.welcome-model .model-cross { right: 11%; top: 17%; width: 9%; }
+.welcome-model .model-pill { right: 6%; bottom: 9%; width: 10.5%; }
+.welcome-model .model-spark {
+  position: absolute; width: 2.6%; aspect-ratio: 1;
+  background: #fff; inset: 39% auto auto 1%;
+  clip-path: polygon(40% 0, 60% 0, 60% 40%, 100% 40%, 100% 60%, 60% 60%, 60% 100%, 40% 100%, 40% 60%, 0 60%, 0 40%, 40% 40%);
+}
+.welcome-model .model-spark.second { inset: 44% 2% auto auto; width: 3.3%; transform: rotate(18deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .model-float img { animation: hospital-hover 5.8s ease-in-out infinite; }
+  .model-pill img { animation-delay: -1.7s; }
+  .model-cross img { animation-delay: -3.2s; }
+}
+@keyframes hospital-hover {
+  0%, 100% { transform: translateY(-3px) rotate(-2deg); }
+  50% { transform: translateY(9px) rotate(3deg); }
+}
+@media (max-width: 960px) {
+  .welcome-3d .welcome-content {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "copy" "actions" "scene" "roles";
+    min-height: 0;
+  }
+  .welcome-3d .welcome-copy h1 { font-size: clamp(35px, 7.5vw, 59px); }
+  .welcome-3d .welcome-copy h1 span { display: block; }
+  .welcome-3d .welcome-copy p { font-size: 1rem; }
+  .welcome-3d .welcome-actions { padding-top: 12px; }
+  .welcome-3d .welcome-actions button { flex: 0 0 auto; }
+  .welcome-3d .welcome-model { width: min(106%, 455px); margin: 12px auto 0; }
+  .welcome-3d .welcome-overview { margin: 2px 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-model .model-building, .welcome-model .model-float { transition: none; }
+}
+

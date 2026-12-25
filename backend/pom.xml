@@ -59,6 +59,7 @@
                     <include>*.css</include>
                     <include>*.js</include>
                     <include>*.svg</include>
+                    <include>welcome-3d/*.webp</include>
                 </includes>
             </resource>
         </resources>

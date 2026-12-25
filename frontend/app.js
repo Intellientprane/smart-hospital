@@ -155,6 +155,17 @@ const app = createApp({
         // 不依赖浏览器存储完成视图切换。
       }
     },
+    moveWelcomeModel(event) {
+      const model = this.$refs.welcomeModel
+      if (!model || event.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const area = event.currentTarget.getBoundingClientRect()
+      model.style.setProperty('--model-x', ((event.clientX - area.left) / area.width - .5) * 16 + 'px')
+      model.style.setProperty('--model-y', ((event.clientY - area.top) / area.height - .5) * 16 + 'px')
+    },
+    resetWelcomeModel() {
+      this.$refs.welcomeModel?.style.removeProperty('--model-x')
+      this.$refs.welcomeModel?.style.removeProperty('--model-y')
+    },
     async changeEntry(view) {
       if (this.connecting || this.user) return
       this.sessionError = ''
