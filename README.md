@@ -1,8 +1,6 @@
 # 智慧医院综合服务系统
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Intellientprane/smart-hospital/main/frontend/welcome-3d/hospital.webp" width="320" alt="智慧医院三维欢迎页">
-</p>
+![智慧医院 3D 欢迎页](https://raw.githubusercontent.com/Intellientprane/smart-hospital/main/docs/media/welcome-page.webp)
 
 > 软件工程课程设计 · 5 人小组
 
